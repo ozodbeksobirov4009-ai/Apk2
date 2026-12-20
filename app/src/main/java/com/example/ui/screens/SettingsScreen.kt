@@ -33,6 +33,11 @@ import com.example.ui.components.GlassCard
 import com.example.ui.components.UchqunAvatar
 import com.example.ui.theme.*
 
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
+
 @Composable
 fun SettingsHomeContent(
     state: MainUiState,
@@ -44,8 +49,25 @@ fun SettingsHomeContent(
     onOpenScreen: (AppScreen) -> Unit,
     onToggleGhost: () -> Unit,
     onLockApp: () -> Unit,
+    onOpenSavedMessages: () -> Unit = {},
+    onToggleSetting: (String, Boolean) -> Unit = { _, _ -> },
+    onLangChange: (String) -> Unit = {},
+    onClearCache: () -> Unit = {},
+    onLogout: () -> Unit = {},
 ) {
     val ext = UchqunTheme.colors
+    var showPhotoLightbox by remember { mutableStateOf(false) }
+    var showNotificationsDialog by remember { mutableStateOf(false) }
+    var showStorageDialog by remember { mutableStateOf(false) }
+    var showLangDialog by remember { mutableStateOf(false) }
+    var showLogoutDialog by remember { mutableStateOf(false) }
+
+    val langLabel = when (state.prefs.lang) {
+        "ru" -> "Русский"
+        "en" -> "English"
+        else -> "O‘zbek"
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -53,8 +75,8 @@ fun SettingsHomeContent(
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp)
-            .padding(top = 12.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(top = 12.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
             text = strings.settings,
@@ -63,17 +85,24 @@ fun SettingsHomeContent(
             modifier = Modifier.padding(horizontal = 4.dp)
         )
 
-        // Clean Profile Header Card
+        // Clean Profile Header Card (tap avatar for full-size zoom)
         GlassCard(
             cornerRadius = 18.dp,
             onClick = { onOpenScreen(AppScreen.Profile("me", state.me.name, isSelf = true)) }
         ) {
             Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                UchqunAvatar(
-                    name = state.me.name.ifBlank { strings.appName },
-                    photoUrl = api.photoUrl("me"),
-                    size = 60.dp,
-                )
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable { showPhotoLightbox = true }
+                        .testTag("settings_avatar_zoom")
+                ) {
+                    UchqunAvatar(
+                        name = state.me.name.ifBlank { strings.appName },
+                        photoUrl = api.photoUrl("me"),
+                        size = 62.dp,
+                    )
+                }
                 Spacer(Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f).then(if (state.prefs.hideMine) Modifier.blur(6.dp) else Modifier)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -87,7 +116,24 @@ fun SettingsHomeContent(
             }
         }
 
-        // Messaging Tools
+        // Quick Shortcut: Saved Messages
+        GlassCard(cornerRadius = 16.dp) {
+            SettingsRow(
+                icon = Icons.Outlined.BookmarkBorder,
+                tint = Color(0xFF2563EB),
+                title = strings.savedMessages,
+                subtitle = "O‘zingizga saqlangan xabar va fayllar"
+            ) { onOpenSavedMessages() }
+        }
+
+        // Messaging & Smart Tools
+        Text(
+            text = "Xabar almashish",
+            style = MaterialTheme.typography.labelLarge,
+            color = ext.accent,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        )
         GlassCard(cornerRadius = 16.dp) {
             SettingsRow(
                 icon = Icons.Outlined.SmartToy,
@@ -111,26 +157,90 @@ fun SettingsHomeContent(
                 trailing = { Switch(checked = state.ghostMode, onCheckedChange = { onToggleGhost() }) }
             ) { onToggleGhost() }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(start = 62.dp))
-            SettingsRow(Icons.Outlined.MusicNote, Color(0xFFE11D48), strings.music) { onOpenScreen(AppScreen.Music) }
+            SettingsRow(Icons.Outlined.MusicNote, Color(0xFFE11D48), strings.music, "Qidirish va saqlangan qo‘shiqlar") { onOpenScreen(AppScreen.Music) }
         }
 
-        // Appearance & Chat Preferences
+        // Complete Telegram-style Settings
+        Text(
+            text = "Sozlamalar",
+            style = MaterialTheme.typography.labelLarge,
+            color = ext.accent,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        )
         GlassCard(cornerRadius = 16.dp) {
-            SettingsRow(Icons.Outlined.Palette, ext.accent, strings.appearance, "Mavzu, rang, shrift va fon") { onOpenScreen(AppScreen.Appearance) }
+            SettingsRow(
+                icon = Icons.Outlined.Notifications,
+                tint = Color(0xFFEF4444),
+                title = "Bildirishnomalar va ovozlar",
+                subtitle = if (state.prefs.soundEnabled) "Ovoz yoqilgan" else "Ovozsiz"
+            ) { showNotificationsDialog = true }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(start = 62.dp))
-            SettingsRow(Icons.Outlined.Tune, Color(0xFF6366F1), strings.extraSettings) { onOpenScreen(AppScreen.ExtraSettings) }
-        }
-
-        // Privacy & Security
-        GlassCard(cornerRadius = 16.dp) {
-            SettingsRow(Icons.Outlined.Security, StatusOnline, strings.privacy) { onOpenScreen(AppScreen.Privacy) }
+            SettingsRow(
+                icon = Icons.Outlined.Security,
+                tint = StatusOnline,
+                title = strings.privacy,
+                subtitle = "Oxirgi faollik, qo‘ng‘iroqlar, 2FA"
+            ) { onOpenScreen(AppScreen.Privacy) }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(start = 62.dp))
-            SettingsRow(Icons.Outlined.Devices, Color(0xFF0284C7), strings.devices) { onOpenScreen(AppScreen.Devices) }
+            SettingsRow(
+                icon = Icons.Outlined.Block,
+                tint = StatusDanger,
+                title = "Bloklangan foydalanuvchilar",
+                subtitle = "Bloklangan hisoblar ro‘yxati"
+            ) { onOpenScreen(AppScreen.Blocked) }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(start = 62.dp))
-            SettingsRow(Icons.Outlined.BusinessCenter, Color(0xFFD97706), strings.business) { onOpenScreen(AppScreen.Business) }
+            SettingsRow(
+                icon = Icons.Outlined.Language,
+                tint = Color(0xFF0EA5E9),
+                title = "Ulangan saytlar",
+                subtitle = "Faol veb-avtorizatsiyalar"
+            ) { onOpenScreen(AppScreen.Websites) }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(start = 62.dp))
+            SettingsRow(
+                icon = Icons.Outlined.DataUsage,
+                tint = Color(0xFF10B981),
+                title = "Ma’lumotlar va xotira",
+                subtitle = if (state.prefs.dataSaver) "Trafik tejash yoqilgan" else "Kesh va media yuklash"
+            ) { showStorageDialog = true }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(start = 62.dp))
+            SettingsRow(
+                icon = Icons.Outlined.Palette,
+                tint = ext.accent,
+                title = "Chat sozlamalari",
+                subtitle = "Mavzu, rang, shrift va fon"
+            ) { onOpenScreen(AppScreen.Appearance) }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(start = 62.dp))
+            SettingsRow(
+                icon = Icons.Outlined.Tune,
+                tint = Color(0xFF6366F1),
+                title = strings.extraSettings,
+                subtitle = "PIN kod, yashirin chatlar, ixcham rejim"
+            ) { onOpenScreen(AppScreen.ExtraSettings) }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(start = 62.dp))
+            SettingsRow(
+                icon = Icons.Outlined.Devices,
+                tint = Color(0xFF0284C7),
+                title = strings.devices,
+                subtitle = "Faol seanslar va qurilmalar"
+            ) { onOpenScreen(AppScreen.Devices) }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(start = 62.dp))
+            SettingsRow(
+                icon = Icons.Outlined.BusinessCenter,
+                tint = Color(0xFFD97706),
+                title = strings.business,
+                subtitle = "Ish vaqti, manzil, biznes xabarlar"
+            ) { onOpenScreen(AppScreen.Business) }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(start = 62.dp))
+            SettingsRow(
+                icon = Icons.Outlined.Translate,
+                tint = Color(0xFF8B5CF6),
+                title = "Til",
+                subtitle = langLabel
+            ) { showLangDialog = true }
             if (state.prefs.pinHash.isNotEmpty()) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(start = 62.dp))
-                SettingsRow(Icons.Outlined.Lock, StatusWarning, strings.appLock) { onLockApp() }
+                SettingsRow(Icons.Outlined.Lock, StatusWarning, strings.appLock, "Ilovani hozir qulflash") { onLockApp() }
             }
         }
 
@@ -143,8 +253,131 @@ fun SettingsHomeContent(
         }
 
         GlassCard(cornerRadius = 16.dp) {
-            SettingsRow(Icons.Outlined.Info, ext.subtleText, strings.about) { onOpenScreen(AppScreen.About) }
+            SettingsRow(Icons.Outlined.Info, ext.subtleText, strings.about, "Uchqun haqida") { onOpenScreen(AppScreen.About) }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(start = 62.dp))
+            SettingsRow(Icons.AutoMirrored.Filled.Logout, StatusDanger, strings.logout, "Hisobdan chiqish") { showLogoutDialog = true }
         }
+    }
+
+    if (showPhotoLightbox) {
+        Dialog(
+            onDismissRequest = { showPhotoLightbox = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier.fillMaxSize().background(Color.Black),
+                contentAlignment = Alignment.Center
+            ) {
+                AsyncImage(
+                    model = api.photoUrl("me", big = true),
+                    contentDescription = state.me.name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+                IconButton(
+                    onClick = { showPhotoLightbox = false },
+                    modifier = Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp)
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = strings.close, tint = Color.White)
+                }
+            }
+        }
+    }
+
+    if (showNotificationsDialog) {
+        AlertDialog(
+            onDismissRequest = { showNotificationsDialog = false },
+            title = { Text("Bildirishnomalar va ovozlar") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { onToggleSetting("sound", !state.prefs.soundEnabled) }.padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Bildirishnoma ovozi", modifier = Modifier.weight(1f))
+                        Switch(checked = state.prefs.soundEnabled, onCheckedChange = { onToggleSetting("sound", it) })
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { onToggleSetting("preview", !state.prefs.previewEnabled) }.padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Xabar matnini ko‘rsatish", modifier = Modifier.weight(1f))
+                        Switch(checked = state.prefs.previewEnabled, onCheckedChange = { onToggleSetting("preview", it) })
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showNotificationsDialog = false }) { Text(strings.close) } }
+        )
+    }
+
+    if (showStorageDialog) {
+        AlertDialog(
+            onDismissRequest = { showStorageDialog = false },
+            title = { Text("Ma’lumotlar va xotira") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { onToggleSetting("saver", !state.prefs.dataSaver) }.padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Trafik tejash rejimi", fontWeight = FontWeight.Medium)
+                            Text("Media sifatini pasaytirish", style = MaterialTheme.typography.labelSmall, color = ext.subtleText)
+                        }
+                        Switch(checked = state.prefs.dataSaver, onCheckedChange = { onToggleSetting("saver", it) })
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    FilledTonalButton(
+                        onClick = { onClearCache(); showStorageDialog = false },
+                        modifier = Modifier.fillMaxWidth().testTag("clear_cache_btn")
+                    ) {
+                        Icon(Icons.Outlined.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Rasm keshini tozalash")
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showStorageDialog = false }) { Text(strings.close) } }
+        )
+    }
+
+    if (showLangDialog) {
+        AlertDialog(
+            onDismissRequest = { showLangDialog = false },
+            title = { Text("Tilni tanlang") },
+            text = {
+                Column {
+                    listOf("uz" to "O‘zbek", "ru" to "Русский", "en" to "English").forEach { (code, name) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onLangChange(code); showLangDialog = false }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = state.prefs.lang == code, onClick = { onLangChange(code); showLangDialog = false })
+                            Spacer(Modifier.width(8.dp))
+                            Text(name, fontWeight = if (state.prefs.lang == code) FontWeight.Bold else FontWeight.Normal)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showLangDialog = false }) { Text(strings.close) } }
+        )
+    }
+
+    if (showLogoutDialog) {
+        AlertDialog(
+            onDismissRequest = { showLogoutDialog = false },
+            title = { Text(strings.logout) },
+            text = { Text("Hisobingizdan chiqmoqchimisiz?") },
+            confirmButton = {
+                TextButton(onClick = { showLogoutDialog = false; onLogout() }) {
+                    Text(strings.logout, color = StatusDanger, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = { TextButton(onClick = { showLogoutDialog = false }) { Text(strings.cancel) } }
+        )
     }
 }
 

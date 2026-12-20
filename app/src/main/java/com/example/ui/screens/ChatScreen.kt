@@ -108,6 +108,7 @@ fun ChatScreen(
     var text by remember(dialog.id) { mutableStateOf(initialDraft) }
     var showStickers by remember { mutableStateOf(false) }
     var showTemplates by remember { mutableStateOf(false) }
+    var showBotCommands by remember { mutableStateOf(false) }
     var showAttachMenu by remember { mutableStateOf(false) }
     var showHeaderMenu by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
@@ -133,6 +134,12 @@ fun ChatScreen(
     val messagesById = remember(state.activeMessages) { state.activeMessages.associateBy { it.id } }
     val channelAd = remember(state.ads, dialog.kind) {
         if (dialog.kind == "channel") state.ads.firstOrNull { it.type == "ad" } else null
+    }
+    val botCommands = remember(state.activeMessages, dialog.kind) {
+        val defaults = listOf("/start", "/help", "/menu", "/settings", "/cancel")
+        val found = state.activeMessages
+            .flatMap { m -> Regex("/[a-zA-Z][a-zA-Z0-9_]{1,28}").findAll(m.text).map { it.value.lowercase() }.toList() }
+        (found + defaults).distinct().take(12)
     }
 
     fun dayKey(sec: Long): Int {
@@ -342,11 +349,67 @@ fun ChatScreen(
                 CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
             } else if (state.activeMessages.isEmpty()) {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-                    modifier = Modifier.align(Alignment.Center).padding(28.dp)
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                    border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(28.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .clickable(enabled = !dialog.readOnly && dialog.kind != "bot") {
+                            onSendMessage("👋", 0L)
+                        }
+                        .testTag("empty_chat_greeting")
                 ) {
-                    Text(strings.noMessages, modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp), color = ext.subtleText)
+                    Column(
+                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        when {
+                            dialog.kind == "bot" -> {
+                                Text("🤖", fontSize = 54.sp)
+                                Spacer(Modifier.height(10.dp))
+                                Text(
+                                    dialog.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    "Botni ishga tushirish uchun bosing",
+                                    color = ext.subtleText,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Spacer(Modifier.height(14.dp))
+                                Button(
+                                    onClick = { onSendMessage("/start", 0L) },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.testTag("bot_start_btn")
+                                ) {
+                                    Text("BOSHLASH (/start)", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            !dialog.readOnly -> {
+                                Text("👋", fontSize = 64.sp)
+                                Spacer(Modifier.height(10.dp))
+                                Text(
+                                    "Hali xabarlar yo‘q",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    "Salomlashish uchun bosing",
+                                    color = ext.accent,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                            else -> {
+                                Text(strings.noMessages, color = ext.subtleText)
+                            }
+                        }
+                    }
                 }
             } else {
                 LazyColumn(
@@ -387,6 +450,7 @@ fun ChatScreen(
                             onTranscribe = { onTranscribe(msg.id) },
                             onOpenComments = { commentsMsg = msg },
                             onDownloadFile = { url -> runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } },
+                            onBotButtonTap = { btnText -> onSendMessage(btnText, 0L) },
                         )
                     }
                     if (channelAd != null) {
@@ -495,6 +559,43 @@ fun ChatScreen(
             }
         }
 
+        // Bot Slash Commands Panel (shown on '/' tap or when typing '/')
+        AnimatedVisibility(visible = (showBotCommands || (text.startsWith("/") && !text.contains(" "))) && !dialog.readOnly && (dialog.kind == "bot" || text.startsWith("/"))) {
+            val filteredCmds = remember(botCommands, text) {
+                if (text.startsWith("/")) botCommands.filter { it.startsWith(text.trim().lowercase()) }.ifEmpty { botCommands }
+                else botCommands
+            }
+            Column(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.6.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    filteredCmds.forEach { cmd ->
+                        Surface(
+                            onClick = {
+                                showBotCommands = false
+                                text = ""
+                                onDraftChange("")
+                                onSendMessage(cmd, 0L)
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            color = ext.accentSoft,
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Text(
+                                text = cmd,
+                                color = ext.accent,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Stickers Picker
         AnimatedVisibility(visible = showStickers) {
             Column(modifier = Modifier.fillMaxWidth().height(250.dp).background(MaterialTheme.colorScheme.surface)) {
@@ -558,6 +659,29 @@ fun ChatScreen(
                     .padding(horizontal = 6.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
+                // Bot Slash Command Menu button (for bot chats)
+                if (dialog.kind == "bot") {
+                    IconButton(
+                        onClick = { showBotCommands = !showBotCommands; showStickers = false; showTemplates = false },
+                        modifier = Modifier.testTag("chat_bot_cmd_btn")
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (showBotCommands) ext.accent else ext.accentSoft),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                "/",
+                                color = if (showBotCommands) Color.White else ext.accent,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp
+                            )
+                        }
+                    }
+                }
+
                 // Single clean Attach menu button
                 Box {
                     IconButton(

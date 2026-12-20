@@ -220,7 +220,8 @@ data class SharedMediaItem(
 )
 
 data class GiftItem(
-    val id: String,
+    val id: String = "",
+    val alt: String = "🎁",
     val title: String,
     val stars: Long = 0L,
     val date: Long = 0L,

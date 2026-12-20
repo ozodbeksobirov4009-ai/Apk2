@@ -47,6 +47,7 @@ data class MainUiState(
     val archivedDialogs: List<DialogItem> = emptyList(),
     val contacts: List<DialogItem> = emptyList(),
     val globalResults: List<DialogItem> = emptyList(),
+    val globalSearching: Boolean = false,
     val dialogsLoading: Boolean = false,
     val isOnline: Boolean = true,
     val stories: List<StoryGroup> = emptyList(),
@@ -239,13 +240,15 @@ class UchqunViewModel(application: Application) : AndroidViewModel(application) 
         _ui.update { it.copy(searchQuery = q) }
         searchJob?.cancel()
         if (q.trim().length < 2) {
-            _ui.update { it.copy(globalResults = emptyList()) }
+            _ui.update { it.copy(globalResults = emptyList(), globalSearching = false) }
             return
         }
+        _ui.update { it.copy(globalSearching = true) }
         searchJob = viewModelScope.launch {
             delay(380L)
-            runCatching { api.globalSearch(q) }
-                .onSuccess { list -> _ui.update { it.copy(globalResults = list) } }
+            runCatching { api.globalSearch(q.trim()) }
+                .onSuccess { list -> _ui.update { it.copy(globalResults = list, globalSearching = false) } }
+                .onFailure { _ui.update { it.copy(globalSearching = false) } }
         }
     }
 

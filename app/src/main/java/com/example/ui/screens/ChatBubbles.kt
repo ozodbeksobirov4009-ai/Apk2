@@ -79,6 +79,7 @@ fun MessageBubbleCard(
     onTranscribe: () -> Unit,
     onOpenComments: () -> Unit,
     onDownloadFile: (String) -> Unit,
+    onBotButtonTap: (String) -> Unit = {},
 ) {
     val ext = UchqunTheme.colors
     val ctx = LocalContext.current
@@ -393,13 +394,40 @@ fun MessageBubbleCard(
                             msg.btns.chunked(2).forEach { rowBtns ->
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
                                     rowBtns.forEach { btn ->
+                                        val isLink = btn.url.isNotBlank()
                                         Surface(
-                                            onClick = { if (btn.url.isNotBlank()) runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(btn.url))) } },
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = if (msg.out) Color.White.copy(alpha = 0.2f) else ext.accentSoft,
-                                            modifier = Modifier.weight(1f)
+                                            onClick = {
+                                                if (isLink) runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(btn.url))) }
+                                                else onBotButtonTap(btn.text)
+                                            },
+                                            shape = RoundedCornerShape(9.dp),
+                                            color = if (msg.out) Color.White.copy(alpha = 0.22f) else ext.accentSoft,
+                                            modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
                                         ) {
-                                            Text(btn.text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = fg, modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp))
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.Center
+                                            ) {
+                                                Text(
+                                                    btn.text,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (msg.out) Color.White else ext.accent,
+                                                    modifier = Modifier.weight(1f, fill = false)
+                                                )
+                                                if (isLink) {
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Icon(
+                                                        Icons.Default.OpenInNew,
+                                                        contentDescription = "Ochish",
+                                                        tint = if (msg.out) Color.White.copy(alpha = 0.85f) else ext.accent,
+                                                        modifier = Modifier.size(12.dp)
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }

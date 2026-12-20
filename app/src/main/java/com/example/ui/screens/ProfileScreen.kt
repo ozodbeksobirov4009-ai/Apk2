@@ -1,31 +1,62 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
 import com.example.data.*
 import com.example.ui.components.GlassCard
 import com.example.ui.components.UchqunAvatar
-import com.example.ui.theme.StatusDanger
-import com.example.ui.theme.StatusOnline
-import com.example.ui.theme.StatusPremium
-import com.example.ui.theme.UchqunTheme
+import com.example.ui.components.formatBytes
+import com.example.ui.components.formatDuration
+import com.example.ui.components.formatTimeShort
+import com.example.ui.theme.*
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+
+private enum class ProfileTab(val key: String, val label: String) {
+    PHOTOS("photo", "Rasmlar"),
+    VIDEOS("video", "Videolar"),
+    VOICE("voice", "Ovoz"),
+    MUSIC("music", "Musiqa"),
+    FILES("file", "Fayllar"),
+    LINKS("link", "Havolalar"),
+    MEMBERS("members", "A’zolar"),
+    GIFTS("gifts", "Hadyalar"),
+}
 
 @Composable
 fun ProfileScreen(
@@ -38,155 +69,693 @@ fun ProfileScreen(
     onEditProfile: () -> Unit,
     onManageChannel: (String) -> Unit,
     onOpenMemberChat: (DialogItem) -> Unit,
+    onPlayTrack: (MusicTrack, List<MusicTrack>) -> Unit,
     onShowMessage: (String) -> Unit,
 ) {
     val ext = UchqunTheme.colors
+    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val effectiveId = if (isSelf) "me" else chatId
+
     var profile by remember { mutableStateOf<ProfileInfo?>(null) }
     var loading by remember { mutableStateOf(true) }
-    var activeTab by remember { mutableStateOf(0) } // 0=media, 1=members, 2=gifts
-    var sharedItems by remember { mutableStateOf<List<SharedMediaItem>>(emptyList()) }
+    var activeTab by remember { mutableStateOf(ProfileTab.PHOTOS) }
+    var counters by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var sharedCache by remember { mutableStateOf<Map<String, List<SharedMediaItem>>>(emptyMap()) }
+    var tabLoading by remember { mutableStateOf(false) }
     var members by remember { mutableStateOf<List<MemberItem>>(emptyList()) }
     var gifts by remember { mutableStateOf<List<GiftItem>>(emptyList()) }
+    var giftsCount by remember { mutableStateOf(0) }
+    var lightboxUrl by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(chatId) {
+    LaunchedEffect(effectiveId) {
         loading = true
-        runCatching { api.getProfile(if (isSelf) "me" else chatId) }
+        runCatching { api.getProfile(effectiveId) }
             .onSuccess { p -> profile = p; loading = false }
             .onFailure { loading = false }
-        runCatching { api.getSharedMedia(chatId, "photo") }.onSuccess { sharedItems = it }
-    }
 
-    LaunchedEffect(activeTab, chatId) {
-        when (activeTab) {
-            1 -> runCatching { api.getMembers(chatId) }.onSuccess { members = it }
-            2 -> runCatching { api.getGifts(chatId) }.onSuccess { gifts = it }
+        // Eagerly fetch shared counters, photos, and gifts for ALL users (incl. others)
+        launch { runCatching { api.getSharedCounters(effectiveId) }.onSuccess { counters = it } }
+        launch {
+            runCatching { api.getSharedMedia(effectiveId, "photo") }
+                .onSuccess { list -> sharedCache = sharedCache + ("photo" to list) }
+        }
+        launch {
+            runCatching { api.getGifts(effectiveId) }
+                .onSuccess { (cnt, list) -> giftsCount = cnt; gifts = list }
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
+    LaunchedEffect(activeTab, effectiveId) {
+        when (activeTab) {
+            ProfileTab.MEMBERS -> {
+                if (members.isEmpty()) {
+                    tabLoading = true
+                    runCatching { api.getMembers(effectiveId) }.onSuccess { members = it }
+                    tabLoading = false
+                }
+            }
+            ProfileTab.GIFTS -> {
+                tabLoading = true
+                runCatching { api.getGifts(effectiveId) }
+                    .onSuccess { (cnt, list) -> giftsCount = cnt; gifts = list }
+                    .onFailure { onShowMessage("Hadyalarni yuklab bo‘lmadi") }
+                tabLoading = false
+            }
+            else -> {
+                val k = activeTab.key
+                if (!sharedCache.containsKey(k)) {
+                    tabLoading = true
+                    runCatching { api.getSharedMedia(effectiveId, k) }
+                        .onSuccess { list -> sharedCache = sharedCache + (k to list) }
+                    tabLoading = false
+                }
+            }
+        }
+    }
+
+    val p = profile ?: ProfileInfo(id = effectiveId, name = nameHint)
+    val tabs = remember(p.kind) {
+        buildList {
+            if (p.kind == "group" || p.kind == "channel") add(ProfileTab.MEMBERS)
+            add(ProfileTab.PHOTOS)
+            add(ProfileTab.VIDEOS)
+            add(ProfileTab.VOICE)
+            add(ProfileTab.MUSIC)
+            add(ProfileTab.FILES)
+            add(ProfileTab.LINKS)
+            if (p.kind == "user" || p.kind == "bot" || isSelf || gifts.isNotEmpty() || giftsCount > 0) {
+                add(ProfileTab.GIFTS)
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .safeDrawingPadding()
+    ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back) }
-            Text(strings.profile, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back)
+            }
+            Text(
+                text = strings.profile,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
             if (isSelf || profile?.canEdit == true) {
-                IconButton(onClick = onEditProfile) { Icon(Icons.Default.Edit, contentDescription = strings.editProfile) }
+                IconButton(onClick = onEditProfile) {
+                    Icon(Icons.Outlined.Edit, contentDescription = strings.editProfile)
+                }
             }
             if (profile?.canManage == true || profile?.kind == "channel") {
                 IconButton(onClick = { onManageChannel(profile?.name ?: nameHint) }) {
-                    Icon(Icons.Default.AdminPanelSettings, contentDescription = strings.channelManage)
+                    Icon(Icons.Outlined.AdminPanelSettings, contentDescription = strings.channelManage)
                 }
             }
         }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.6.dp)
 
         if (loading && profile == null) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
             return@Column
         }
 
-        val p = profile ?: ProfileInfo(id = chatId, name = nameHint)
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val currentShared = sharedCache[activeTab.key].orEmpty()
+
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            // Profile Hero Card with full-screen zoomable photo
             item {
-                GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { lightboxUrl = api.photoUrl(p.id, big = true) }
+                            .testTag("profile_photo_btn")
                     ) {
-                        UchqunAvatar(name = p.name.ifBlank { nameHint }, photoUrl = api.photoUrl(p.id, big = true), size = 96.dp)
-                        Spacer(Modifier.height(12.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(p.name.ifBlank { nameHint }, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
-                            if (p.verified) Icon(Icons.Default.Verified, contentDescription = "Verified", tint = ext.accent, modifier = Modifier.size(20.dp))
-                            if (p.premium) Icon(Icons.Default.Star, contentDescription = "Premium", tint = StatusPremium, modifier = Modifier.size(20.dp))
-                        }
-                        Text(
-                            text = p.status.ifBlank { if (p.count > 0) "${p.count} ${strings.members}" else "" },
-                            color = ext.subtleText,
-                            style = MaterialTheme.typography.bodySmall
+                        UchqunAvatar(
+                            name = p.name.ifBlank { nameHint },
+                            photoUrl = api.photoUrl(p.id, big = true),
+                            size = 104.dp
                         )
-                        if (p.username.isNotBlank()) {
-                            Spacer(Modifier.height(4.dp))
-                            Text("@${p.username}", color = ext.accent, fontWeight = FontWeight.SemiBold)
-                        }
-                        if (p.phone.isNotBlank()) {
-                            Text("+${p.phone.trimStart('+')}", color = ext.subtleText, fontSize = 13.sp)
-                        }
-                        if (p.bio.isNotBlank()) {
-                            Spacer(Modifier.height(10.dp))
-                            Text(p.bio, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = p.name.ifBlank { nameHint },
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (p.verified) Icon(Icons.Default.Verified, contentDescription = "Verified", tint = ext.accent, modifier = Modifier.size(19.dp))
+                        if (p.premium) Icon(Icons.Default.Star, contentDescription = "Premium", tint = StatusPremium, modifier = Modifier.size(19.dp))
+                    }
+                    Text(
+                        text = p.status.ifBlank { if (p.count > 0) "${p.count} ${strings.members}" else "" },
+                        color = ext.subtleText,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    if (p.username.isNotBlank() || p.phone.isNotBlank() || p.bio.isNotBlank()) {
+                        Spacer(Modifier.height(14.dp))
+                        GlassCard(cornerRadius = 14.dp, modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (p.username.isNotBlank()) {
+                                    Text("@${p.username}", color = ext.accent, fontWeight = FontWeight.SemiBold)
+                                }
+                                if (p.phone.isNotBlank()) {
+                                    Text("+${p.phone.trimStart('+')}", style = MaterialTheme.typography.bodyMedium)
+                                }
+                                if (p.bio.isNotBlank()) {
+                                    Text(p.bio, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                                }
+                            }
                         }
                     }
                 }
             }
 
+            // Quick Actions (for other users)
             if (!isSelf && p.id != "me") {
                 item {
-                    GlassCard(cornerRadius = 20.dp) {
-                        Row(modifier = Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                            TextButton(onClick = {
-                                scope.launch {
-                                    val act = if (p.contact) "delContact" else "addContact"
-                                    runCatching { api.peerAction(p.id, act) }.onSuccess { onShowMessage("✓") }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.6.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        TextButton(onClick = {
+                            scope.launch {
+                                val act = if (p.contact) "delContact" else "addContact"
+                                runCatching { api.peerAction(p.id, act) }.onSuccess {
+                                    profile = p.copy(contact = !p.contact)
+                                    onShowMessage("✓")
                                 }
-                            }) { Text(if (p.contact) strings.removeContact else strings.addContact, fontSize = 12.sp) }
-                            TextButton(onClick = {
-                                scope.launch {
-                                    val act = if (p.blocked) "unblock" else "block"
-                                    runCatching { api.peerAction(p.id, act) }.onSuccess { onShowMessage("✓") }
+                            }
+                        }) {
+                            Text(if (p.contact) strings.removeContact else strings.addContact, fontSize = 12.sp)
+                        }
+                        TextButton(onClick = {
+                            scope.launch {
+                                val act = if (p.blocked) "unblock" else "block"
+                                runCatching { api.peerAction(p.id, act) }.onSuccess {
+                                    profile = p.copy(blocked = !p.blocked)
+                                    onShowMessage("✓")
                                 }
-                            }) { Text(if (p.blocked) strings.unblock else strings.block, color = StatusDanger, fontSize = 12.sp) }
-                            TextButton(onClick = {
-                                scope.launch {
-                                    runCatching { api.peerAction(p.id, "clear") }.onSuccess { onShowMessage("✓") }
-                                }
-                            }) { Text(strings.clearHistory, fontSize = 12.sp) }
+                            }
+                        }) {
+                            Text(if (p.blocked) strings.unblock else strings.block, color = StatusDanger, fontSize = 12.sp)
+                        }
+                        TextButton(onClick = {
+                            scope.launch {
+                                runCatching { api.peerAction(p.id, "clear") }.onSuccess { onShowMessage("✓") }
+                            }
+                        }) {
+                            Text(strings.clearHistory, fontSize = 12.sp)
                         }
                     }
                 }
             }
 
+            // Separate Telegram-style Media/Members/Gifts Tabs
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = activeTab == 0, onClick = { activeTab = 0 }, label = { Text(strings.sharedMedia) })
-                    if (p.kind == "group" || p.kind == "channel") {
-                        FilterChip(selected = activeTab == 1, onClick = { activeTab = 1 }, label = { Text(strings.members) })
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surface)
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    tabs.forEach { tab ->
+                        val selected = activeTab == tab
+                        val countBadge = when (tab) {
+                            ProfileTab.GIFTS -> giftsCount.takeIf { it > 0 }
+                            ProfileTab.MEMBERS -> p.count.takeIf { it > 0 }
+                            else -> counters[tab.key]?.takeIf { it > 0 }
+                        }
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { activeTab = tab }
+                                .padding(horizontal = 12.dp)
+                                .testTag("profile_tab_${tab.key}")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(vertical = 11.dp)
+                            ) {
+                                Text(
+                                    text = tab.label,
+                                    color = if (selected) ext.accent else ext.subtleText,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1
+                                )
+                                if (countBadge != null) {
+                                    Text(
+                                        text = "$countBadge",
+                                        color = if (selected) ext.accent else ext.subtleText,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .height(3.dp)
+                                    .width(26.dp)
+                                    .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                                    .background(if (selected) ext.accent else Color.Transparent)
+                            )
+                        }
                     }
-                    FilterChip(selected = activeTab == 2, onClick = { activeTab = 2 }, label = { Text(strings.gifts) })
                 }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.6.dp)
             }
 
-            when (activeTab) {
-                0 -> items(sharedItems) { item ->
-                    GlassCard(cornerRadius = 14.dp) {
-                        ListItem(
-                            headlineContent = { Text(item.title.ifBlank { item.file.ifBlank { item.text.ifBlank { item.kind } } }, maxLines = 1) },
-                            supportingContent = { Text(item.kind, color = ext.subtleText) },
-                            leadingContent = { Icon(Icons.Default.PermMedia, contentDescription = null, tint = ext.accent) }
-                        )
+            if (tabLoading) {
+                item {
+                    Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
                     }
                 }
-                1 -> items(members) { m ->
-                    GlassCard(cornerRadius = 14.dp, onClick = { onOpenMemberChat(DialogItem(id = m.id, name = m.name, kind = "user")) }) {
-                        ListItem(
-                            headlineContent = { Text(m.name) },
-                            supportingContent = { Text(m.role.ifBlank { m.status }, color = if (m.role == "owner" || m.role == "admin") StatusOnline else ext.subtleText) },
-                            leadingContent = { UchqunAvatar(m.name, api.photoUrl(m.id), size = 38.dp) }
-                        )
+            } else {
+                when (activeTab) {
+                    ProfileTab.PHOTOS -> {
+                        if (currentShared.isEmpty()) {
+                            item { EmptyTabHint(Icons.Outlined.PhotoLibrary, "Rasmlar yo‘q") }
+                        } else {
+                            items(currentShared.chunked(3)) { rowItems ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 1.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    rowItems.forEach { item ->
+                                        val url = api.mediaUrl(effectiveId, item.id)
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .aspectRatio(1f)
+                                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                                .clickable { lightboxUrl = url }
+                                        ) {
+                                            AsyncImage(
+                                                model = url,
+                                                contentDescription = item.text.ifBlank { strings.photo },
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
+                                    }
+                                    repeat(3 - rowItems.size) {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
                     }
-                }
-                2 -> items(gifts) { g ->
-                    GlassCard(cornerRadius = 14.dp) {
-                        ListItem(
-                            headlineContent = { Text(g.title) },
-                            supportingContent = { Text("${g.stars} ★ ${g.message}") },
-                            leadingContent = { Icon(Icons.Default.CardGiftcard, contentDescription = null, tint = StatusPremium) }
-                        )
+
+                    ProfileTab.VIDEOS -> {
+                        if (currentShared.isEmpty()) {
+                            item { EmptyTabHint(Icons.Outlined.VideoLibrary, "Videolar yo‘q") }
+                        } else {
+                            items(currentShared.chunked(3)) { rowItems ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 1.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    rowItems.forEach { item ->
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .aspectRatio(1f)
+                                                .background(Color.Black.copy(alpha = 0.7f))
+                                                .clickable {
+                                                    runCatching {
+                                                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(api.mediaUrl(effectiveId, item.id))))
+                                                    }
+                                                }
+                                        ) {
+                                            AsyncImage(
+                                                model = api.thumbUrl(effectiveId, item.id),
+                                                contentDescription = "Video",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.Center)
+                                                    .size(34.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color.Black.copy(alpha = 0.55f)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(Icons.Default.PlayArrow, contentDescription = "Ijro", tint = Color.White, modifier = Modifier.size(20.dp))
+                                            }
+                                            if (item.dur > 0) {
+                                                Surface(
+                                                    color = Color.Black.copy(alpha = 0.65f),
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp)
+                                                ) {
+                                                    Text(
+                                                        formatDuration(item.dur),
+                                                        color = Color.White,
+                                                        fontSize = 10.sp,
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    repeat(3 - rowItems.size) {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    ProfileTab.VOICE, ProfileTab.MUSIC -> {
+                        if (currentShared.isEmpty()) {
+                            item {
+                                EmptyTabHint(
+                                    if (activeTab == ProfileTab.VOICE) Icons.Outlined.Mic else Icons.Outlined.MusicNote,
+                                    if (activeTab == ProfileTab.VOICE) "Ovozli xabarlar yo‘q" else "Musiqalar yo‘q"
+                                )
+                            }
+                        } else {
+                            val tracks = currentShared.map {
+                                MusicTrack(
+                                    chat = effectiveId,
+                                    msg = it.id,
+                                    title = it.file.ifBlank { it.title.ifBlank { if (activeTab == ProfileTab.VOICE) "Ovozli xabar" else "Audio" } },
+                                    artist = if (it.date > 0) formatTimeShort(it.date) else it.artist,
+                                    dur = it.dur,
+                                )
+                            }
+                            items(currentShared.zip(tracks)) { (item, track) ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(MaterialTheme.colorScheme.surface)
+                                        .clickable { onPlayTrack(track, tracks) }
+                                        .padding(horizontal = 16.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier.size(42.dp).clip(CircleShape).background(ext.accentSoft),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            if (activeTab == ProfileTab.VOICE) Icons.Default.Mic else Icons.Default.PlayArrow,
+                                            contentDescription = "Ijro",
+                                            tint = ext.accent
+                                        )
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(track.title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            listOfNotNull(
+                                                formatDuration(item.dur).takeIf { item.dur > 0 },
+                                                formatTimeShort(item.date).takeIf { item.date > 0 }
+                                            ).joinToString(" • "),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ext.subtleText
+                                        )
+                                    }
+                                }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(start = 70.dp))
+                            }
+                        }
+                    }
+
+                    ProfileTab.FILES -> {
+                        if (currentShared.isEmpty()) {
+                            item { EmptyTabHint(Icons.Outlined.InsertDriveFile, "Fayllar yo‘q") }
+                        } else {
+                            items(currentShared) { item ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(MaterialTheme.colorScheme.surface)
+                                        .clickable {
+                                            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(api.fileUrl(effectiveId, item.id)))) }
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)).background(ext.accentSoft),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Outlined.InsertDriveFile, contentDescription = null, tint = ext.accent)
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(item.file.ifBlank { item.title.ifBlank { "Fayl" } }, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            listOfNotNull(
+                                                formatBytes(item.size).takeIf { item.size > 0 },
+                                                formatTimeShort(item.date).takeIf { item.date > 0 }
+                                            ).joinToString(" • "),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ext.subtleText
+                                        )
+                                    }
+                                }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(start = 70.dp))
+                            }
+                        }
+                    }
+
+                    ProfileTab.LINKS -> {
+                        if (currentShared.isEmpty()) {
+                            item { EmptyTabHint(Icons.Outlined.Link, "Havolalar yo‘q") }
+                        } else {
+                            items(currentShared) { item ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(MaterialTheme.colorScheme.surface)
+                                        .clickable {
+                                            if (item.url.isNotBlank()) {
+                                                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.url))) }
+                                            }
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(ext.accentSoft),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Outlined.Link, contentDescription = null, tint = ext.accent)
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(item.text.ifBlank { item.title.ifBlank { item.url } }, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(item.url, style = MaterialTheme.typography.labelSmall, color = ext.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(start = 68.dp))
+                            }
+                        }
+                    }
+
+                    ProfileTab.MEMBERS -> {
+                        if (members.isEmpty()) {
+                            item { EmptyTabHint(Icons.Outlined.People, "A’zolar ro‘yxati bo‘sh yoki yashirilgan") }
+                        } else {
+                            items(members, key = { it.id }) { m ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(MaterialTheme.colorScheme.surface)
+                                        .clickable { onOpenMemberChat(DialogItem(id = m.id, name = m.name, kind = "user")) }
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    UchqunAvatar(m.name, api.photoUrl(m.id), size = 44.dp)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(m.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            m.status.ifBlank { if (m.username.isNotBlank()) "@${m.username}" else "" },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ext.subtleText
+                                        )
+                                    }
+                                    if (m.role.isNotBlank()) {
+                                        Text(
+                                            text = m.role,
+                                            color = if (m.role == "egasi" || m.role == "admin") ext.accent else ext.subtleText,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(start = 72.dp))
+                            }
+                        }
+                    }
+
+                    ProfileTab.GIFTS -> {
+                        if (gifts.isEmpty()) {
+                            item { EmptyTabHint(Icons.Outlined.CardGiftcard, "Hozircha hadyalar yo‘q") }
+                        } else {
+                            items(gifts.chunked(2)) { rowGifts ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    rowGifts.forEach { g ->
+                                        GlassCard(cornerRadius = 16.dp, modifier = Modifier.weight(1f)) {
+                                            Column(
+                                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally
+                                            ) {
+                                                Text(g.alt, fontSize = 42.sp)
+                                                Spacer(Modifier.height(6.dp))
+                                                Text(
+                                                    text = g.title,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    textAlign = TextAlign.Center
+                                                )
+                                                Spacer(Modifier.height(4.dp))
+                                                Surface(
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    color = StatusGold.copy(alpha = 0.16f)
+                                                ) {
+                                                    Text(
+                                                        text = "${g.stars} ★",
+                                                        color = StatusGold,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 12.sp,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                                if (g.from.isNotBlank()) {
+                                                    Spacer(Modifier.height(6.dp))
+                                                    Text(
+                                                        text = g.from,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = ext.accent,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                if (g.message.isNotBlank()) {
+                                                    Spacer(Modifier.height(4.dp))
+                                                    Text(
+                                                        text = g.message,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = ext.subtleText,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        textAlign = TextAlign.Center
+                                                    )
+                                                }
+                                                if (g.date > 0L) {
+                                                    Spacer(Modifier.height(4.dp))
+                                                    Text(
+                                                        text = formatTimeShort(g.date),
+                                                        fontSize = 10.sp,
+                                                        color = ext.subtleText
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (rowGifts.size == 1) Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+
+    // Full-screen pinch-to-zoom photo lightbox (for profile photo & shared photos)
+    lightboxUrl?.let { url ->
+        var scale by remember { mutableStateOf(1f) }
+        var offsetX by remember { mutableStateOf(0f) }
+        var offsetY by remember { mutableStateOf(0f) }
+        Dialog(onDismissRequest = { lightboxUrl = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+                    .pointerInput(Unit) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            scale = (scale * zoom).coerceIn(1f, 4f)
+                            if (scale > 1f) {
+                                offsetX += pan.x
+                                offsetY += pan.y
+                            } else {
+                                offsetX = 0f
+                                offsetY = 0f
+                            }
+                        }
+                    }
+            ) {
+                AsyncImage(
+                    model = url,
+                    contentDescription = strings.photo,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer(
+                            scaleX = scale,
+                            scaleY = scale,
+                            translationX = offsetX,
+                            translationY = offsetY
+                        )
+                )
+                IconButton(
+                    onClick = { lightboxUrl = null },
+                    modifier = Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp)
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = strings.close, tint = Color.White)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyTabHint(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp, horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(icon, contentDescription = null, tint = UchqunTheme.colors.subtleText, modifier = Modifier.size(44.dp))
+        Spacer(Modifier.height(10.dp))
+        Text(text, color = UchqunTheme.colors.subtleText, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -219,8 +788,18 @@ fun ProfileEditScreen(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState())) {
-        Row(modifier = Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .safeDrawingPadding()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back) }
             Text(strings.editProfile, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             TextButton(onClick = {
@@ -242,16 +821,17 @@ fun ProfileEditScreen(
                 }
             }) { Text(strings.save, fontWeight = FontWeight.Bold) }
         }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.6.dp)
 
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (isSelf) {
-                OutlinedTextField(value = first, onValueChange = { first = it }, label = { Text("Ism") }, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = last, onValueChange = { last = it }, label = { Text("Familiya") }, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = birthday, onValueChange = { birthday = it }, label = { Text("Tug‘ilgan kun (YYYY-MM-DD)") }, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = first, onValueChange = { first = it }, label = { Text("Ism") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = last, onValueChange = { last = it }, label = { Text("Familiya") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = birthday, onValueChange = { birthday = it }, label = { Text("Tug‘ilgan kun (YYYY-MM-DD)") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
             } else {
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Nom") }, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Nom") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
             }
-            OutlinedTextField(value = bio, onValueChange = { bio = it.take(140) }, label = { Text("Bio (${bio.length}/140)") }, maxLines = 4, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = bio, onValueChange = { bio = it.take(140) }, label = { Text("Bio (${bio.length}/140)") }, maxLines = 4, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
             OutlinedTextField(
                 value = username,
                 onValueChange = { username = it; unameStatus = null },
@@ -264,7 +844,7 @@ fun ProfileEditScreen(
                         }
                     }) { Text("Tekshir") }
                 },
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             )
             if (unameStatus != null) {

@@ -189,17 +189,28 @@ suspend fun UchqunApiClient.peerAction(chatId: String, action: String) {
 }
 
 suspend fun UchqunApiClient.getMembers(chatId: String): List<MemberItem> {
-    val arr = getArray("/api/members/${Uri.encode(chatId)}")
+    val raw = getRaw("/api/members/${Uri.encode(chatId)}")
+    val arr = if (raw.trimStart().startsWith("{")) {
+        JSONObject(raw).optJSONArray("members") ?: JSONArray()
+    } else {
+        JSONArray(raw)
+    }
     return (0 until arr.length()).map { i ->
         val o = arr.getJSONObject(i)
         MemberItem(
             id = o.optString("id"),
             name = o.optString("name"),
             username = o.optString("username"),
-            role = o.optString("role", "member"),
+            role = o.optString("role", ""),
             status = o.optString("status"),
         )
     }
+}
+
+suspend fun UchqunApiClient.getSharedCounters(chatId: String): Map<String, Int> {
+    val o = getJson("/api/shared/${Uri.encode(chatId)}")
+    val keys = listOf("photo", "video", "voice", "music", "file", "link", "gif")
+    return keys.associateWith { o.optInt(it, 0) }
 }
 
 suspend fun UchqunApiClient.getSharedMedia(chatId: String, kind: String): List<SharedMediaItem> {
@@ -208,7 +219,7 @@ suspend fun UchqunApiClient.getSharedMedia(chatId: String, kind: String): List<S
         val o = arr.getJSONObject(i)
         SharedMediaItem(
             id = o.optInt("id"),
-            kind = o.optString("kind", kind),
+            kind = o.optString("media", o.optString("kind", kind)),
             date = o.optLong("date"),
             text = o.optString("text"),
             file = o.optString("file"),
@@ -221,19 +232,34 @@ suspend fun UchqunApiClient.getSharedMedia(chatId: String, kind: String): List<S
     }
 }
 
-suspend fun UchqunApiClient.getGifts(chatId: String): List<GiftItem> {
-    val arr = getArray("/api/gifts/${Uri.encode(chatId)}")
-    return (0 until arr.length()).map { i ->
+suspend fun UchqunApiClient.getGifts(chatId: String): Pair<Int, List<GiftItem>> {
+    val raw = getRaw("/api/gifts/${Uri.encode(chatId)}")
+    val trimmed = raw.trimStart()
+    val count: Int
+    val arr: JSONArray
+    if (trimmed.startsWith("{")) {
+        val obj = JSONObject(raw)
+        arr = obj.optJSONArray("gifts") ?: JSONArray()
+        count = obj.optInt("count", arr.length())
+    } else {
+        arr = JSONArray(raw)
+        count = arr.length()
+    }
+    val items = (0 until arr.length()).map { i ->
         val o = arr.getJSONObject(i)
+        val fromObj = o.optJSONObject("from")
+        val fromName = fromObj?.optString("name").orEmpty().ifBlank { o.optString("from") }
         GiftItem(
-            id = o.optString("id"),
-            title = o.optString("title", "Gift"),
+            id = o.optString("id", "$i"),
+            alt = o.optString("alt", "🎁").ifBlank { "🎁" },
+            title = o.optString("title", "Hadya").ifBlank { "Hadya" },
             stars = o.optLong("stars"),
             date = o.optLong("date"),
-            from = o.optString("from"),
+            from = fromName,
             message = o.optString("text", o.optString("message")),
         )
     }
+    return count to items
 }
 
 // ---- Channel Manage ----

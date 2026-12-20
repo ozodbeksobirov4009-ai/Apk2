@@ -74,6 +74,11 @@ fun MainHomeScreen(
     onOpenScreen: (AppScreen) -> Unit,
     onOpenMusicPlayer: () -> Unit,
     onTogglePlayPause: () -> Unit,
+    onOpenSavedMessages: () -> Unit = {},
+    onToggleSetting: (String, Boolean) -> Unit = { _, _ -> },
+    onLangChange: (String) -> Unit = {},
+    onClearCache: () -> Unit = {},
+    onLogout: () -> Unit = {},
 ) {
     var activeStoryGroup by remember { mutableStateOf<StoryGroup?>(null) }
     val unreadTotal = remember(state.dialogs) {
@@ -157,6 +162,11 @@ fun MainHomeScreen(
                         onOpenScreen = onOpenScreen,
                         onOpenMusicPlayer = onOpenMusicPlayer,
                         onTogglePlayPause = onTogglePlayPause,
+                        onOpenSavedMessages = onOpenSavedMessages,
+                        onToggleSetting = onToggleSetting,
+                        onLangChange = onLangChange,
+                        onClearCache = onClearCache,
+                        onLogout = onLogout,
                     )
                 }
             }
@@ -251,6 +261,11 @@ fun MainHomeScreen(
                         onOpenScreen = onOpenScreen,
                         onOpenMusicPlayer = onOpenMusicPlayer,
                         onTogglePlayPause = onTogglePlayPause,
+                        onOpenSavedMessages = onOpenSavedMessages,
+                        onToggleSetting = onToggleSetting,
+                        onLangChange = onLangChange,
+                        onClearCache = onClearCache,
+                        onLogout = onLogout,
                     )
                 }
             }
@@ -290,6 +305,11 @@ private fun HomeTabBody(
     onOpenScreen: (AppScreen) -> Unit,
     onOpenMusicPlayer: () -> Unit,
     onTogglePlayPause: () -> Unit,
+    onOpenSavedMessages: () -> Unit,
+    onToggleSetting: (String, Boolean) -> Unit,
+    onLangChange: (String) -> Unit,
+    onClearCache: () -> Unit,
+    onLogout: () -> Unit,
 ) {
     when (state.tab) {
         MainTab.CHATS -> ChatsTabContent(
@@ -336,6 +356,11 @@ private fun HomeTabBody(
             onOpenScreen = onOpenScreen,
             onToggleGhost = onToggleGhost,
             onLockApp = onLockApp,
+            onOpenSavedMessages = onOpenSavedMessages,
+            onToggleSetting = onToggleSetting,
+            onLangChange = onLangChange,
+            onClearCache = onClearCache,
+            onLogout = onLogout,
         )
     }
 }
@@ -496,7 +521,7 @@ private fun ChatsTabContent(
             OutlinedTextField(
                 value = state.searchQuery,
                 onValueChange = onSearchChange,
-                placeholder = { Text(strings.search, color = ext.subtleText) },
+                placeholder = { Text("Chat, @username yoki kanal qidirish", color = ext.subtleText) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = ext.subtleText) },
                 trailingIcon = {
                     if (state.searchQuery.isNotEmpty()) {
@@ -755,7 +780,7 @@ private fun ChatsTabContent(
                         CircularProgressIndicator()
                     }
                 }
-            } else if (filteredDialogs.isEmpty() && state.globalResults.isEmpty()) {
+            } else if (filteredDialogs.isEmpty() && state.searchQuery.trim().length < 2) {
                 item(key = "empty") {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 64.dp, horizontal = 24.dp),
@@ -790,34 +815,63 @@ private fun ChatsTabContent(
                 }
             }
 
-            if (state.searchQuery.trim().length >= 2 && state.globalResults.isNotEmpty()) {
+            if (state.searchQuery.trim().length >= 2) {
                 item(key = "global_header") {
-                    Text(
-                        text = strings.globalSearch,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = ext.accent,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Telegramdan topilganlar",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = ext.accent,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (state.globalSearching) {
+                            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                        }
+                    }
                 }
-                items(state.globalResults, key = { "glb_${it.id}" }) { dlg ->
-                    DialogRowItem(
-                        dialog = dlg.copy(last = if (dlg.username.isNotBlank()) "@${dlg.username}" else dlg.kind),
-                        api = api,
-                        compact = true,
-                        isHidden = false,
-                        strings = strings,
-                        onClick = { onOpenChat(dlg) },
-                        onToggleMute = {},
-                        onToggleArchive = {},
-                        onToggleHide = {},
-                        onDelete = {},
-                    )
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                        thickness = 0.5.dp,
-                        modifier = Modifier.padding(start = 74.dp)
-                    )
+                if (!state.globalSearching && state.globalResults.isEmpty()) {
+                    item(key = "global_empty") {
+                        Text(
+                            text = "Kanal, guruh yoki foydalanuvchi topilmadi. @username ni tekshiring.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ext.subtleText,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                        )
+                    }
+                } else {
+                    items(state.globalResults, key = { "glb_${it.id}" }) { dlg ->
+                        val kindLabel = when (dlg.kind) {
+                            "channel" -> "Kanal"
+                            "group" -> "Guruh"
+                            "bot" -> "Bot"
+                            else -> "Foydalanuvchi"
+                        }
+                        val sub = listOfNotNull(
+                            dlg.username.takeIf { it.isNotBlank() }?.let { "@$it" },
+                            kindLabel
+                        ).joinToString(" • ")
+                        DialogRowItem(
+                            dialog = dlg.copy(last = sub),
+                            api = api,
+                            compact = true,
+                            isHidden = false,
+                            strings = strings,
+                            onClick = { onOpenChat(dlg) },
+                            onToggleMute = {},
+                            onToggleArchive = {},
+                            onToggleHide = {},
+                            onDelete = {},
+                        )
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                            thickness = 0.5.dp,
+                            modifier = Modifier.padding(start = 74.dp)
+                        )
+                    }
                 }
             }
         }
@@ -987,8 +1041,15 @@ private fun ContactsTabContent(
         OutlinedTextField(
             value = filter,
             onValueChange = { filter = it; onSearchChange(it) },
-            placeholder = { Text(strings.search, color = ext.subtleText) },
+            placeholder = { Text("@username, kanal yoki ism qidirish", color = ext.subtleText) },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = ext.subtleText) },
+            trailingIcon = {
+                if (filter.isNotEmpty()) {
+                    IconButton(onClick = { filter = ""; onSearchChange("") }) {
+                        Icon(Icons.Default.Close, contentDescription = strings.close)
+                    }
+                }
+            },
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
             colors = OutlinedTextFieldDefaults.colors(
@@ -1018,7 +1079,59 @@ private fun ContactsTabContent(
                     modifier = Modifier.padding(start = 76.dp)
                 )
             }
-            if (shown.isEmpty()) {
+            if (filter.trim().length >= 2) {
+                item(key = "c_global_header") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Telegramdan topilganlar",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = ext.accent,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (state.globalSearching) {
+                            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+                items(state.globalResults, key = { "c_glb_${it.id}" }) { dlg ->
+                    val kindLabel = when (dlg.kind) {
+                        "channel" -> "Kanal"
+                        "group" -> "Guruh"
+                        "bot" -> "Bot"
+                        else -> "Foydalanuvchi"
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenChat(dlg) }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        UchqunAvatar(name = dlg.name, photoUrl = api.photoUrl(dlg.id), size = 46.dp)
+                        Spacer(Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(dlg.name, style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.5.sp), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                listOfNotNull(dlg.username.takeIf { it.isNotBlank() }?.let { "@$it" }, kindLabel).joinToString(" • "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ext.subtleText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        thickness = 0.5.dp,
+                        modifier = Modifier.padding(start = 76.dp)
+                    )
+                }
+            }
+            if (shown.isEmpty() && (filter.trim().length < 2 || (!state.globalSearching && state.globalResults.isEmpty()))) {
                 item {
                     Box(modifier = Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
                         Text(strings.nothingFound, color = ext.subtleText)

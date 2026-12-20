@@ -32,6 +32,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.Coil
 import coil.ImageLoader
 import com.example.data.AppScreen
+import com.example.data.DialogItem
 import com.example.data.I18n
 import com.example.ui.UchqunViewModel
 import com.example.ui.components.AuroraBackground
@@ -40,7 +41,9 @@ import com.example.ui.screens.*
 import com.example.ui.theme.StatusDanger
 import com.example.ui.theme.UchqunAppTheme
 import com.example.ui.theme.UchqunTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val vm: UchqunViewModel by viewModels()
@@ -185,6 +188,20 @@ class MainActivity : ComponentActivity() {
                                 onOpenScreen = vm::navigate,
                                 onOpenMusicPlayer = { showMusicPlayer = true },
                                 onTogglePlayPause = vm.player::togglePlayPause,
+                                onOpenSavedMessages = {
+                                    vm.navigate(AppScreen.Chat(DialogItem("me", strings.savedMessages, kind = "user")))
+                                },
+                                onToggleSetting = { k, v -> scope.launch { vm.prefsStore.updateToggle(k, v) } },
+                                onLangChange = { lang -> scope.launch { vm.prefsStore.updateLang(lang) } },
+                                onClearCache = {
+                                    scope.launch {
+                                        val loader = Coil.imageLoader(applicationContext)
+                                        loader.memoryCache?.clear()
+                                        withContext(Dispatchers.IO) { loader.diskCache?.clear() }
+                                        vm.showToast("Rasm keshi tozalandi ✓")
+                                    }
+                                },
+                                onLogout = vm::logout,
                             )
                         }
 
@@ -249,6 +266,7 @@ class MainActivity : ComponentActivity() {
                                 onEditProfile = { vm.navigate(AppScreen.ProfileEdit(sc.chatId, sc.isSelf)) },
                                 onManageChannel = { t -> vm.navigate(AppScreen.ChannelManage(sc.chatId, t)) },
                                 onOpenMemberChat = { d -> vm.navigate(AppScreen.Chat(d)) },
+                                onPlayTrack = vm::playMusicTrack,
                                 onShowMessage = { vm.showToast(it) },
                             )
                         }
