@@ -6,8 +6,7 @@ enum class ChatFolder(val key: String) {
     GROUPS("group"),
     CHANNELS("channel"),
     BOTS("bot"),
-    UNREAD("unread"),
-    CRM("crm")
+    UNREAD("unread")
 }
 
 enum class MainTab { CONTACTS, CHATS, SETTINGS }
@@ -32,7 +31,6 @@ sealed interface AppScreen {
     data object OwnerLogins : AppScreen
     data object AutoReply : AppScreen
     data object Templates : AppScreen
-    data object SmartTools : AppScreen
     data object About : AppScreen
 }
 
@@ -347,7 +345,7 @@ data class AppPrefs(
     val accent: String = "indigo",
     val font: String = "jakarta",
     val fontSizeSp: Float = 15.5f,
-    val wallpaper: String = "aurora", // aurora, day, plain, suzani, atlas, islimi, doppi, custom
+    val wallpaper: String = "plain", // plain, aurora, day, suzani, atlas, islimi, doppi, custom
     val customWallpaperUri: String = "",
     val showEdited: Boolean = true,
     val showDeleted: Boolean = true,

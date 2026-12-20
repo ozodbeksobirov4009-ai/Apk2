@@ -18,7 +18,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -64,9 +64,6 @@ class MainActivity : ComponentActivity() {
             val autoReplyConfig by vm.productivity.autoReply.collectAsStateWithLifecycle()
             val autoReplyLogs by vm.productivity.logs.collectAsStateWithLifecycle()
             val templates by vm.productivity.templates.collectAsStateWithLifecycle()
-            val notes by vm.productivity.notes.collectAsStateWithLifecycle()
-            val crmMap by vm.productivity.crmMap.collectAsStateWithLifecycle()
-            val allChatTasks by vm.productivity.tasks.collectAsStateWithLifecycle()
             val strings = remember(state.prefs.lang) { I18n.of(state.prefs.lang) }
             val scope = rememberCoroutineScope()
 
@@ -123,10 +120,10 @@ class MainActivity : ComponentActivity() {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Icon(
-                                        Icons.Rounded.Bolt,
+                                        Icons.Default.ChatBubble,
                                         contentDescription = strings.appName,
                                         tint = UchqunTheme.colors.accent,
-                                        modifier = Modifier.size(64.dp)
+                                        modifier = Modifier.size(56.dp)
                                     )
                                     Spacer(Modifier.height(14.dp))
                                     CircularProgressIndicator()
@@ -160,8 +157,6 @@ class MainActivity : ComponentActivity() {
                                 autoReplyConfig = autoReplyConfig,
                                 autoReplyLogsCount = autoReplyLogs.size,
                                 templatesCount = templates.size,
-                                notesCount = notes.size,
-                                crmMap = crmMap,
                                 onTabChange = vm::setTab,
                                 onFolderChange = vm::setFolder,
                                 onSearchChange = vm::setSearchQuery,
@@ -202,22 +197,12 @@ class MainActivity : ComponentActivity() {
                                 playerState = playerState,
                                 recordingState = recordingState,
                                 templates = templates,
-                                crmInfo = crmMap[sc.dialog.id],
-                                chatTasks = allChatTasks.filter { it.chatId == sc.dialog.id },
                                 initialDraft = vm.prefsStore.getDraft(sc.dialog.id),
                                 onDraftChange = { d -> vm.prefsStore.saveDraft(sc.dialog.id, d) },
                                 onBack = { vm.goBack() },
                                 onOpenProfile = { vm.navigate(AppScreen.Profile(sc.dialog.id, sc.dialog.name)) },
                                 onOpenTemplates = { vm.navigate(AppScreen.Templates) },
-                                onSaveCrm = { tag, note ->
-                                    vm.productivity.setChatCrm(sc.dialog.id, tag, note)
-                                    vm.showToast("CRM ma’lumoti saqlandi ✓")
-                                },
-                                onAddTask = { msgId, taskText ->
-                                    vm.productivity.addChatTask(sc.dialog.id, msgId, taskText)
-                                },
-                                onToggleTask = vm.productivity::toggleChatTask,
-                                onDeleteTask = vm.productivity::deleteChatTask,
+                                onOpenAutoReply = { vm.navigate(AppScreen.AutoReply) },
                                 onSendMessage = { txt, at -> vm.sendMessage(sc.dialog.id, txt, at) },
                                 onReply = vm::setReplyingTo,
                                 onEdit = vm::setEditingMessage,
@@ -384,16 +369,6 @@ class MainActivity : ComponentActivity() {
                             onBack = { vm.goBack() },
                             onAdd = vm.productivity::addTemplate,
                             onDelete = vm.productivity::deleteTemplate,
-                        )
-
-                        is AppScreen.SmartTools -> SmartToolsScreen(
-                            autoReplyEnabled = autoReplyConfig.enabled,
-                            notes = notes,
-                            strings = strings,
-                            onBack = { vm.goBack() },
-                            onOpenScreen = vm::navigate,
-                            onAddNote = { title, body -> vm.productivity.addOrUpdateNote(title, body) },
-                            onDeleteNote = vm.productivity::deleteNote,
                         )
 
                         is AppScreen.About -> AboutScreen(

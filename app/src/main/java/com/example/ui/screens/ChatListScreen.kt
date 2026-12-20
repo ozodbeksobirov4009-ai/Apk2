@@ -3,11 +3,11 @@ package com.example.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,14 +21,11 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -36,7 +33,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -44,8 +40,6 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.data.*
 import com.example.ui.MainUiState
-import com.example.ui.components.GlassCard
-import com.example.ui.components.GlowingStatusPill
 import com.example.ui.components.ReadTickIcon
 import com.example.ui.components.UchqunAvatar
 import com.example.ui.components.formatTimeShort
@@ -61,8 +55,6 @@ fun MainHomeScreen(
     autoReplyConfig: AutoReplyConfig,
     autoReplyLogsCount: Int,
     templatesCount: Int,
-    notesCount: Int,
-    crmMap: Map<String, ChatCrmInfo>,
     onTabChange: (MainTab) -> Unit,
     onFolderChange: (ChatFolder) -> Unit,
     onSearchChange: (String) -> Unit,
@@ -83,49 +75,69 @@ fun MainHomeScreen(
     onOpenMusicPlayer: () -> Unit,
     onTogglePlayPause: () -> Unit,
 ) {
-    val ext = UchqunTheme.colors
     var activeStoryGroup by remember { mutableStateOf<StoryGroup?>(null) }
+    val unreadTotal = remember(state.dialogs) {
+        state.dialogs.sumOf { if (!it.archived && !it.muted) it.unread else 0 }
+    }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         val isWide = maxWidth >= 700.dp
 
-        Row(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
-            if (isWide) {
+        if (isWide) {
+            Row(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
                 NavigationRail(
-                    containerColor = ext.glassSurfaceStrong,
+                    containerColor = MaterialTheme.colorScheme.surface,
                     modifier = Modifier.fillMaxHeight().width(80.dp)
                 ) {
                     Spacer(Modifier.height(16.dp))
                     NavigationRailItem(
                         selected = state.tab == MainTab.CONTACTS,
                         onClick = { onTabChange(MainTab.CONTACTS) },
-                        icon = { Icon(Icons.Outlined.People, contentDescription = strings.contacts) },
+                        icon = {
+                            Icon(
+                                if (state.tab == MainTab.CONTACTS) Icons.Filled.People else Icons.Outlined.People,
+                                contentDescription = strings.contacts
+                            )
+                        },
                         label = { Text(strings.contacts, maxLines = 1) }
                     )
                     NavigationRailItem(
                         selected = state.tab == MainTab.CHATS,
                         onClick = { onTabChange(MainTab.CHATS) },
-                        icon = { Icon(Icons.Filled.ChatBubble, contentDescription = strings.chats) },
+                        icon = {
+                            BadgedBox(badge = {
+                                if (unreadTotal > 0) Badge { Text(if (unreadTotal > 99) "99+" else "$unreadTotal") }
+                            }) {
+                                Icon(
+                                    if (state.tab == MainTab.CHATS) Icons.Filled.ChatBubble else Icons.Outlined.ChatBubbleOutline,
+                                    contentDescription = strings.chats
+                                )
+                            }
+                        },
                         label = { Text(strings.chats, maxLines = 1) }
                     )
                     NavigationRailItem(
                         selected = state.tab == MainTab.SETTINGS,
                         onClick = { onTabChange(MainTab.SETTINGS) },
-                        icon = { Icon(Icons.Outlined.Settings, contentDescription = strings.settings) },
+                        icon = {
+                            Icon(
+                                if (state.tab == MainTab.SETTINGS) Icons.Filled.Settings else Icons.Outlined.Settings,
+                                contentDescription = strings.settings
+                            )
+                        },
                         label = { Text(strings.settings, maxLines = 1) }
                     )
                 }
-            }
-
-            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                when (state.tab) {
-                    MainTab.CHATS -> ChatsTabContent(
+                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    HomeTabBody(
                         state = state,
                         strings = strings,
                         api = api,
                         playerState = playerState,
-                        autoReplyEnabled = autoReplyConfig.enabled,
-                        crmMap = crmMap,
+                        autoReplyConfig = autoReplyConfig,
+                        autoReplyLogsCount = autoReplyLogsCount,
+                        templatesCount = templatesCount,
                         onFolderChange = onFolderChange,
                         onSearchChange = onSearchChange,
                         onOpenChat = onOpenChat,
@@ -133,8 +145,6 @@ fun MainHomeScreen(
                         onToggleArchiveView = onToggleArchiveView,
                         onToggleGhost = onToggleGhost,
                         onToggleAutoReplyQuick = onToggleAutoReplyQuick,
-                        onOpenAutoReply = { onOpenScreen(AppScreen.AutoReply) },
-                        onOpenTools = { onOpenScreen(AppScreen.SmartTools) },
                         onLockApp = onLockApp,
                         onOpenHiddenRequest = onOpenHiddenRequest,
                         onCloseHidden = onCloseHidden,
@@ -144,45 +154,103 @@ fun MainHomeScreen(
                         onToggleHideChat = onToggleHideChat,
                         onPickStory = onPickStory,
                         onOpenStoryGroup = { activeStoryGroup = it },
-                        onOpenMusic = { onOpenScreen(AppScreen.Music) },
+                        onOpenScreen = onOpenScreen,
                         onOpenMusicPlayer = onOpenMusicPlayer,
                         onTogglePlayPause = onTogglePlayPause,
-                        bottomPadding = if (isWide) 24.dp else 102.dp,
-                    )
-                    MainTab.CONTACTS -> ContactsTabContent(
-                        state = state,
-                        strings = strings,
-                        api = api,
-                        onOpenChat = onOpenChat,
-                        onSearchChange = onSearchChange,
-                        bottomPadding = if (isWide) 24.dp else 102.dp,
-                    )
-                    MainTab.SETTINGS -> SettingsHomeContent(
-                        state = state,
-                        strings = strings,
-                        api = api,
-                        autoReplyEnabled = autoReplyConfig.enabled,
-                        autoReplyLogsCount = autoReplyLogsCount,
-                        templatesCount = templatesCount,
-                        notesCount = notesCount,
-                        onOpenScreen = onOpenScreen,
-                        onToggleGhost = onToggleGhost,
-                        onLockApp = onLockApp,
-                        bottomPadding = if (isWide) 24.dp else 102.dp,
                     )
                 }
-
-                // Floating Luminous Obsidian Dock
-                if (!isWide) {
-                    FloatingLuminousDock(
-                        activeTab = state.tab,
+            }
+        } else {
+            Scaffold(
+                containerColor = MaterialTheme.colorScheme.background,
+                bottomBar = {
+                    Column {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.6.dp)
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 0.dp,
+                            windowInsets = WindowInsets.navigationBars,
+                        ) {
+                            NavigationBarItem(
+                                selected = state.tab == MainTab.CONTACTS,
+                                onClick = { onTabChange(MainTab.CONTACTS) },
+                                icon = {
+                                    Icon(
+                                        if (state.tab == MainTab.CONTACTS) Icons.Filled.People else Icons.Outlined.People,
+                                        contentDescription = strings.contacts
+                                    )
+                                },
+                                label = { Text(strings.contacts, maxLines = 1) },
+                                modifier = Modifier.testTag("nav_tab_contacts")
+                            )
+                            NavigationBarItem(
+                                selected = state.tab == MainTab.CHATS,
+                                onClick = { onTabChange(MainTab.CHATS) },
+                                icon = {
+                                    BadgedBox(badge = {
+                                        if (unreadTotal > 0) {
+                                            Badge(containerColor = UchqunTheme.colors.accent) {
+                                                Text(
+                                                    if (unreadTotal > 99) "99+" else "$unreadTotal",
+                                                    color = Color.White,
+                                                    fontSize = 10.sp
+                                                )
+                                            }
+                                        }
+                                    }) {
+                                        Icon(
+                                            if (state.tab == MainTab.CHATS) Icons.Filled.ChatBubble else Icons.Outlined.ChatBubbleOutline,
+                                            contentDescription = strings.chats
+                                        )
+                                    }
+                                },
+                                label = { Text(strings.chats, maxLines = 1) },
+                                modifier = Modifier.testTag("nav_tab_chats")
+                            )
+                            NavigationBarItem(
+                                selected = state.tab == MainTab.SETTINGS,
+                                onClick = { onTabChange(MainTab.SETTINGS) },
+                                icon = {
+                                    Icon(
+                                        if (state.tab == MainTab.SETTINGS) Icons.Filled.Settings else Icons.Outlined.Settings,
+                                        contentDescription = strings.settings
+                                    )
+                                },
+                                label = { Text(strings.settings, maxLines = 1) },
+                                modifier = Modifier.testTag("nav_tab_settings")
+                            )
+                        }
+                    }
+                }
+            ) { innerPadding ->
+                Box(modifier = Modifier.fillMaxSize().padding(bottom = innerPadding.calculateBottomPadding())) {
+                    HomeTabBody(
+                        state = state,
                         strings = strings,
-                        unreadTotal = state.dialogs.sumOf { if (!it.archived && !it.muted) it.unread else 0 },
-                        onSelect = onTabChange,
-                        onOpenHub = { onOpenScreen(AppScreen.SmartTools) },
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(horizontal = 18.dp, vertical = 14.dp)
+                        api = api,
+                        playerState = playerState,
+                        autoReplyConfig = autoReplyConfig,
+                        autoReplyLogsCount = autoReplyLogsCount,
+                        templatesCount = templatesCount,
+                        onFolderChange = onFolderChange,
+                        onSearchChange = onSearchChange,
+                        onOpenChat = onOpenChat,
+                        onRefresh = onRefresh,
+                        onToggleArchiveView = onToggleArchiveView,
+                        onToggleGhost = onToggleGhost,
+                        onToggleAutoReplyQuick = onToggleAutoReplyQuick,
+                        onLockApp = onLockApp,
+                        onOpenHiddenRequest = onOpenHiddenRequest,
+                        onCloseHidden = onCloseHidden,
+                        onToggleMute = onToggleMute,
+                        onToggleArchive = onToggleArchive,
+                        onDeleteDialog = onDeleteDialog,
+                        onToggleHideChat = onToggleHideChat,
+                        onPickStory = onPickStory,
+                        onOpenStoryGroup = { activeStoryGroup = it },
+                        onOpenScreen = onOpenScreen,
+                        onOpenMusicPlayer = onOpenMusicPlayer,
+                        onTogglePlayPause = onTogglePlayPause,
                     )
                 }
             }
@@ -195,107 +263,80 @@ fun MainHomeScreen(
 }
 
 @Composable
-private fun FloatingLuminousDock(
-    activeTab: MainTab,
+private fun HomeTabBody(
+    state: MainUiState,
     strings: I18n.Strings,
-    unreadTotal: Int,
-    onSelect: (MainTab) -> Unit,
-    onOpenHub: () -> Unit,
-    modifier: Modifier = Modifier,
+    api: UchqunApiClient,
+    playerState: PlayerState,
+    autoReplyConfig: AutoReplyConfig,
+    autoReplyLogsCount: Int,
+    templatesCount: Int,
+    onFolderChange: (ChatFolder) -> Unit,
+    onSearchChange: (String) -> Unit,
+    onOpenChat: (DialogItem) -> Unit,
+    onRefresh: () -> Unit,
+    onToggleArchiveView: () -> Unit,
+    onToggleGhost: () -> Unit,
+    onToggleAutoReplyQuick: () -> Unit,
+    onLockApp: () -> Unit,
+    onOpenHiddenRequest: () -> Unit,
+    onCloseHidden: () -> Unit,
+    onToggleMute: (DialogItem) -> Unit,
+    onToggleArchive: (DialogItem) -> Unit,
+    onDeleteDialog: (DialogItem) -> Unit,
+    onToggleHideChat: (String) -> Unit,
+    onPickStory: () -> Unit,
+    onOpenStoryGroup: (StoryGroup) -> Unit,
+    onOpenScreen: (AppScreen) -> Unit,
+    onOpenMusicPlayer: () -> Unit,
+    onTogglePlayPause: () -> Unit,
 ) {
-    val ext = UchqunTheme.colors
-    Surface(
-        modifier = modifier
-            .widthIn(max = 440.dp)
-            .fillMaxWidth()
-            .height(68.dp)
-            .shadow(20.dp, RoundedCornerShape(34.dp), ambientColor = ext.cardGlow, spotColor = ext.cardGlow),
-        shape = RoundedCornerShape(34.dp),
-        color = ext.glassSurfaceStrong,
-        border = BorderStroke(1.dp, ext.specularBorder),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            DockItem(
-                selected = activeTab == MainTab.CONTACTS,
-                icon = if (activeTab == MainTab.CONTACTS) Icons.Filled.People else Icons.Outlined.People,
-                label = strings.contacts,
-                onClick = { onSelect(MainTab.CONTACTS) },
-                modifier = Modifier.weight(1f).testTag("nav_tab_contacts")
-            )
-            DockItem(
-                selected = activeTab == MainTab.CHATS,
-                icon = if (activeTab == MainTab.CHATS) Icons.Filled.ChatBubble else Icons.Outlined.ChatBubbleOutline,
-                label = strings.chats,
-                badge = unreadTotal,
-                onClick = { onSelect(MainTab.CHATS) },
-                modifier = Modifier.weight(1f).testTag("nav_tab_chats")
-            )
-            // Center glowing Super-Hub Orb
-            Box(
-                modifier = Modifier
-                    .size(50.dp)
-                    .shadow(12.dp, CircleShape, ambientColor = ext.accent, spotColor = ext.accentSecondary)
-                    .clip(CircleShape)
-                    .background(ext.accentGradient)
-                    .clickable { onOpenHub() }
-                    .testTag("nav_hub_orb"),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Rounded.Bolt, contentDescription = "Super Hub", tint = Color.White, modifier = Modifier.size(26.dp))
-            }
-            DockItem(
-                selected = activeTab == MainTab.SETTINGS,
-                icon = if (activeTab == MainTab.SETTINGS) Icons.Filled.Settings else Icons.Outlined.Settings,
-                label = strings.settings,
-                onClick = { onSelect(MainTab.SETTINGS) },
-                modifier = Modifier.weight(1f).testTag("nav_tab_settings")
-            )
-        }
-    }
-}
-
-@Composable
-private fun DockItem(
-    selected: Boolean,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    badge: Int = 0,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val ext = UchqunTheme.colors
-    val bg by animateColorAsState(if (selected) ext.accentSoft else Color.Transparent, label = "dockBg")
-    val fg by animateColorAsState(if (selected) ext.accent else ext.subtleText, label = "dockFg")
-    Box(
-        modifier = modifier
-            .height(50.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(bg)
-            .clickable { onClick() },
-        contentAlignment = Alignment.Center
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box {
-                Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(22.dp))
-                if (badge > 0) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .offset(x = 12.dp, y = (-5).dp)
-                            .clip(CircleShape)
-                            .background(ext.accentGradient)
-                            .padding(horizontal = 5.dp, vertical = 1.dp)
-                    ) {
-                        Text(if (badge > 99) "99+" else "$badge", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
-                    }
-                }
-            }
-            Text(label, fontSize = 10.sp, color = fg, fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium, maxLines = 1)
-        }
+    when (state.tab) {
+        MainTab.CHATS -> ChatsTabContent(
+            state = state,
+            strings = strings,
+            api = api,
+            playerState = playerState,
+            autoReplyEnabled = autoReplyConfig.enabled,
+            onFolderChange = onFolderChange,
+            onSearchChange = onSearchChange,
+            onOpenChat = onOpenChat,
+            onRefresh = onRefresh,
+            onToggleArchiveView = onToggleArchiveView,
+            onToggleGhost = onToggleGhost,
+            onToggleAutoReplyQuick = onToggleAutoReplyQuick,
+            onOpenAutoReply = { onOpenScreen(AppScreen.AutoReply) },
+            onLockApp = onLockApp,
+            onOpenHiddenRequest = onOpenHiddenRequest,
+            onCloseHidden = onCloseHidden,
+            onToggleMute = onToggleMute,
+            onToggleArchive = onToggleArchive,
+            onDeleteDialog = onDeleteDialog,
+            onToggleHideChat = onToggleHideChat,
+            onPickStory = onPickStory,
+            onOpenStoryGroup = onOpenStoryGroup,
+            onOpenMusic = { onOpenScreen(AppScreen.Music) },
+            onOpenMusicPlayer = onOpenMusicPlayer,
+            onTogglePlayPause = onTogglePlayPause,
+        )
+        MainTab.CONTACTS -> ContactsTabContent(
+            state = state,
+            strings = strings,
+            api = api,
+            onOpenChat = onOpenChat,
+            onSearchChange = onSearchChange,
+        )
+        MainTab.SETTINGS -> SettingsHomeContent(
+            state = state,
+            strings = strings,
+            api = api,
+            autoReplyEnabled = autoReplyConfig.enabled,
+            autoReplyLogsCount = autoReplyLogsCount,
+            templatesCount = templatesCount,
+            onOpenScreen = onOpenScreen,
+            onToggleGhost = onToggleGhost,
+            onLockApp = onLockApp,
+        )
     }
 }
 
@@ -306,7 +347,6 @@ private fun ChatsTabContent(
     api: UchqunApiClient,
     playerState: PlayerState,
     autoReplyEnabled: Boolean,
-    crmMap: Map<String, ChatCrmInfo>,
     onFolderChange: (ChatFolder) -> Unit,
     onSearchChange: (String) -> Unit,
     onOpenChat: (DialogItem) -> Unit,
@@ -315,7 +355,6 @@ private fun ChatsTabContent(
     onToggleGhost: () -> Unit,
     onToggleAutoReplyQuick: () -> Unit,
     onOpenAutoReply: () -> Unit,
-    onOpenTools: () -> Unit,
     onLockApp: () -> Unit,
     onOpenHiddenRequest: () -> Unit,
     onCloseHidden: () -> Unit,
@@ -328,11 +367,13 @@ private fun ChatsTabContent(
     onOpenMusic: () -> Unit,
     onOpenMusicPlayer: () -> Unit,
     onTogglePlayPause: () -> Unit,
-    bottomPadding: Dp,
 ) {
     val ext = UchqunTheme.colors
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    var searchExpanded by remember { mutableStateOf(false) }
+    var topMenuOpen by remember { mutableStateOf(false) }
+
     val visibleBase = remember(state.dialogs, state.archivedDialogs, state.showArchived, state.showHidden, state.prefs.hiddenChatIds) {
         when {
             state.showArchived -> state.archivedDialogs
@@ -340,398 +381,391 @@ private fun ChatsTabContent(
             else -> state.dialogs.filter { !it.archived && !state.prefs.hiddenChatIds.contains(it.id) }
         }
     }
-    val pinnedCards = remember(visibleBase, state.showArchived, state.showHidden, state.searchQuery) {
-        if (!state.showArchived && !state.showHidden && state.searchQuery.isBlank()) visibleBase.filter { it.pinned }.take(8) else emptyList()
-    }
-    val filteredDialogs = remember(visibleBase, state.folder, state.searchQuery, crmMap) {
+    val filteredDialogs = remember(visibleBase, state.folder, state.searchQuery) {
         val byFolder = when (state.folder) {
             ChatFolder.ALL -> visibleBase
             ChatFolder.UNREAD -> visibleBase.filter { it.unread > 0 }
-            ChatFolder.CRM -> visibleBase.filter { crmMap.containsKey(it.id) }
             else -> visibleBase.filter { it.kind == state.folder.key }
         }
         val q = state.searchQuery.trim().lowercase()
         if (q.isEmpty()) byFolder else byFolder.filter {
-            it.name.lowercase().contains(q) || it.last.lowercase().contains(q) ||
-                (crmMap[it.id]?.note?.lowercase()?.contains(q) == true)
+            it.name.lowercase().contains(q) || it.last.lowercase().contains(q)
         }
     }
 
     val announcement = state.ads.firstOrNull { it.type == "ann" }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Futuristic Header
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surface)
+            .statusBarsPadding()
+    ) {
+        // Clean Messenger Header Bar
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .shadow(10.dp, RoundedCornerShape(14.dp), ambientColor = ext.accent, spotColor = ext.accentSecondary)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(ext.accentGradient),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.Bolt, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+            if (state.showArchived || state.showHidden) {
+                IconButton(onClick = { if (state.showHidden) onCloseHidden() else onToggleArchiveView() }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back)
                 }
-                Spacer(Modifier.width(11.dp))
-                Column {
+            } else {
+                Spacer(Modifier.width(8.dp))
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = when {
+                        state.showHidden -> strings.hiddenChats
+                        state.showArchived -> strings.archived
+                        !state.isOnline -> strings.connecting
+                        else -> strings.appName
+                    },
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (state.ghostMode && !state.showArchived && !state.showHidden) {
                     Text(
-                        text = when {
-                            state.showHidden -> strings.hiddenChats
-                            state.showArchived -> strings.archived
-                            else -> strings.appName
-                        },
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                    Text(
-                        text = if (state.isOnline) {
-                            if (state.ghostMode) strings.ghostOn else "${state.dialogs.size} chat • ${strings.online}"
-                        } else strings.connecting,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (state.ghostMode) StatusGhost else if (state.isOnline) StatusOnline else StatusWarning,
-                        fontWeight = FontWeight.SemiBold
+                        text = strings.ghostOn,
+                        fontSize = 11.sp,
+                        color = StatusGhost,
+                        fontWeight = FontWeight.Medium
                     )
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onOpenMusic, modifier = Modifier.testTag("header_music_btn")) {
-                    Icon(Icons.Default.MusicNote, contentDescription = strings.music, tint = ext.accent)
+
+            IconButton(
+                onClick = {
+                    searchExpanded = !searchExpanded
+                    if (!searchExpanded) onSearchChange("")
+                },
+                modifier = Modifier.testTag("header_search_btn")
+            ) {
+                Icon(
+                    if (searchExpanded) Icons.Default.Close else Icons.Default.Search,
+                    contentDescription = strings.search
+                )
+            }
+
+            if (state.prefs.pinHash.isNotEmpty() && !state.showArchived && !state.showHidden) {
+                IconButton(onClick = onLockApp, modifier = Modifier.testTag("header_lock_btn")) {
+                    Icon(Icons.Outlined.Lock, contentDescription = strings.appLock)
                 }
-                IconButton(
-                    onClick = if (state.showHidden) onCloseHidden else onOpenHiddenRequest,
-                    modifier = Modifier.testTag("header_hidden_btn")
-                ) {
-                    Icon(
-                        if (state.showHidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                        contentDescription = strings.hiddenChats,
-                        tint = if (state.showHidden) ext.accent else MaterialTheme.colorScheme.onSurfaceVariant
+            }
+
+            Box {
+                IconButton(onClick = { topMenuOpen = true }, modifier = Modifier.testTag("header_menu_btn")) {
+                    Icon(Icons.Default.MoreVert, contentDescription = "Menyu")
+                }
+                DropdownMenu(expanded = topMenuOpen, onDismissRequest = { topMenuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text(if (autoReplyEnabled) "Avtojavobni o‘chirish" else "Avtojavobni yoqish") },
+                        leadingIcon = { Icon(Icons.Outlined.SmartToy, contentDescription = null) },
+                        onClick = { topMenuOpen = false; onToggleAutoReplyQuick() }
                     )
-                }
-                if (state.prefs.pinHash.isNotEmpty()) {
-                    IconButton(onClick = onLockApp, modifier = Modifier.testTag("header_lock_btn")) {
-                        Icon(Icons.Default.Lock, contentDescription = strings.appLock)
-                    }
+                    DropdownMenuItem(
+                        text = { Text(if (state.ghostMode) "Sharpa rejimni o‘chirish" else "Sharpa rejim") },
+                        leadingIcon = { Icon(Icons.Outlined.VisibilityOff, contentDescription = null) },
+                        onClick = { topMenuOpen = false; onToggleGhost() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(strings.music) },
+                        leadingIcon = { Icon(Icons.Outlined.MusicNote, contentDescription = null) },
+                        onClick = { topMenuOpen = false; onOpenMusic() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (state.showHidden) "Yashirinlardan chiqish" else strings.hiddenChats) },
+                        leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
+                        onClick = {
+                            topMenuOpen = false
+                            if (state.showHidden) onCloseHidden() else onOpenHiddenRequest()
+                        }
+                    )
                 }
             }
         }
 
-        // Interactive Glowing Status Strip (Ghost + Auto-Reply + Super Tools)
-        if (!state.showArchived && !state.showHidden) {
+        // Expandable Clean Search Bar
+        AnimatedVisibility(visible = searchExpanded || state.searchQuery.isNotEmpty()) {
+            OutlinedTextField(
+                value = state.searchQuery,
+                onValueChange = onSearchChange,
+                placeholder = { Text(strings.search, color = ext.subtleText) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = ext.subtleText) },
+                trailingIcon = {
+                    if (state.searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchChange("") }) {
+                            Icon(Icons.Default.Close, contentDescription = strings.close)
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    focusedBorderColor = Color.Transparent,
+                    unfocusedBorderColor = Color.Transparent,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .testTag("chats_search_input")
+            )
+        }
+
+        // Subtle Folder Tabs (clean underline style like Telegram)
+        if (!state.showArchived && !state.showHidden && state.searchQuery.isBlank()) {
+            val folders = listOf(
+                ChatFolder.ALL to strings.folderAll,
+                ChatFolder.PRIVATE to strings.folderPrivate,
+                ChatFolder.GROUPS to strings.folderGroups,
+                ChatFolder.CHANNELS to strings.folderChannels,
+                ChatFolder.BOTS to strings.folderBots,
+                ChatFolder.UNREAD to strings.folderUnread,
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                GlowingStatusPill(
-                    label = if (autoReplyEnabled) "Avtojavob ON" else "Avtojavob",
-                    icon = Icons.Default.SmartToy,
-                    color = StatusAutoReply,
-                    active = autoReplyEnabled,
-                    onClick = onToggleAutoReplyQuick,
-                    modifier = Modifier.testTag("pill_autoreply_quick")
-                )
-                GlowingStatusPill(
-                    label = if (state.ghostMode) "Sharpa ON" else "Sharpa",
-                    icon = Icons.Rounded.AutoAwesome,
-                    color = StatusGhost,
-                    active = state.ghostMode,
-                    onClick = onToggleGhost,
-                    modifier = Modifier.testTag("header_ghost_btn")
-                )
-                GlowingStatusPill(
-                    label = "Qoidalar",
-                    icon = Icons.Default.Tune,
-                    color = ext.accent,
-                    active = false,
-                    onClick = onOpenAutoReply,
-                    modifier = Modifier.testTag("pill_autoreply_rules")
-                )
-                GlowingStatusPill(
-                    label = "Asboblar",
-                    icon = Icons.Default.AutoFixHigh,
-                    color = StatusPremium,
-                    active = false,
-                    onClick = onOpenTools,
-                    modifier = Modifier.testTag("pill_tools")
-                )
-            }
-        }
-
-        // Active Music Mini Bar
-        AnimatedVisibility(visible = playerState.isActive && state.prefs.showMusicBar) {
-            GlassCard(
-                cornerRadius = 18.dp,
-                glow = true,
-                onClick = onOpenMusicPlayer,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier.size(34.dp).clip(CircleShape).background(ext.accentGradient),
-                        contentAlignment = Alignment.Center
+                folders.forEach { (f, title) ->
+                    val selected = state.folder == f
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onFolderChange(f) }
+                            .padding(horizontal = 12.dp)
+                            .testTag("folder_${f.key}")
                     ) {
-                        Icon(Icons.Default.GraphicEq, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(playerState.current?.title.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                        Text(playerState.current?.artist.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = ext.subtleText)
-                    }
-                    IconButton(onClick = onTogglePlayPause) {
-                        Icon(if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null, tint = ext.accent)
+                        Text(
+                            text = title,
+                            color = if (selected) ext.accent else ext.subtleText,
+                            fontSize = 14.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            modifier = Modifier.padding(vertical = 10.dp)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .height(3.dp)
+                                .width(28.dp)
+                                .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                                .background(if (selected) ext.accent else Color.Transparent)
+                        )
                     }
                 }
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.6.dp)
         }
 
-        // Owner Announcement Banner
-        if (announcement != null && !state.showArchived && !state.showHidden) {
-            LaunchedEffect(announcement.id) { scope.launch { api.trackAdEvent(announcement.id, "v") } }
-            GlassCard(
-                cornerRadius = 18.dp,
-                borderBrush = ext.accentGradient,
-                onClick = {
-                    if (announcement.url.isNotBlank()) {
-                        scope.launch { api.trackAdEvent(announcement.id, "c") }
-                        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(announcement.url))) }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp).testTag("announcement_strip")
+        // Subtle active Auto-Reply status bar ONLY when turned on
+        AnimatedVisibility(visible = autoReplyEnabled && !state.showArchived && !state.showHidden) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(StatusAutoReply.copy(alpha = 0.10f))
+                    .clickable { onOpenAutoReply() }
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Campaign, contentDescription = null, tint = ext.accent, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        if (announcement.title.isNotBlank()) Text(announcement.title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(announcement.text, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-        }
-
-        // Glass Search Capsule
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = ext.glassSurfaceElevated,
-            border = BorderStroke(1.dp, ext.specularBorder),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 14.dp)) {
-                Icon(Icons.Default.Search, contentDescription = strings.search, tint = ext.accent, modifier = Modifier.size(20.dp))
-                TextField(
-                    value = state.searchQuery,
-                    onValueChange = onSearchChange,
-                    placeholder = { Text(strings.search, color = ext.subtleText) },
-                    singleLine = true,
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                    ),
-                    modifier = Modifier.weight(1f).testTag("chats_search_input")
+                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(StatusAutoReply))
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = "Avtojavob yoqilgan",
+                    color = StatusAutoReply,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
                 )
-                if (state.searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { onSearchChange("") }) {
-                        Icon(Icons.Default.Close, contentDescription = strings.close, modifier = Modifier.size(18.dp))
-                    }
+                Text(
+                    text = "O‘chirish",
+                    color = StatusAutoReply,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { onToggleAutoReplyQuick() }
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                )
+            }
+        }
+
+        // Subtle Music Mini Bar ONLY when playing
+        AnimatedVisibility(visible = playerState.isActive && state.prefs.showMusicBar) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(ext.accentSoft.copy(alpha = 0.55f))
+                    .clickable { onOpenMusicPlayer() }
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Default.MusicNote, contentDescription = null, tint = ext.accent, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(playerState.current?.title.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    Text(playerState.current?.artist.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = ext.subtleText)
+                }
+                IconButton(onClick = onTogglePlayPause) {
+                    Icon(if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null, tint = ext.accent)
                 }
             }
         }
 
-        LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(top = 2.dp, bottom = bottomPadding)
-        ) {
-            if (!state.showArchived && !state.showHidden && state.searchQuery.isBlank()) {
-                // Stories row with luminous neon rings
+        // Main Chat List
+        LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            // Stories Strip (only in main Chats view when not searching)
+            if (!state.showArchived && !state.showHidden && state.searchQuery.isBlank() && state.stories.isNotEmpty()) {
                 item(key = "stories_row") {
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         item(key = "add_story") {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.width(66.dp).clickable { onPickStory() }.testTag("add_story_btn")
+                                modifier = Modifier.width(62.dp).clickable { onPickStory() }.testTag("add_story_btn")
                             ) {
                                 Box(
-                                    modifier = Modifier.size(58.dp).clip(CircleShape)
+                                    modifier = Modifier
+                                        .size(54.dp)
+                                        .clip(CircleShape)
                                         .background(ext.accentSoft)
-                                        .border(1.8.dp, ext.accentGradient, CircleShape),
+                                        .border(1.5.dp, ext.accent.copy(alpha = 0.45f), CircleShape),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(Icons.Default.Add, contentDescription = strings.addStory, tint = ext.accent)
                                 }
                                 Spacer(Modifier.height(4.dp))
-                                Text(strings.addStory, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(strings.addStory, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = ext.subtleText)
                             }
                         }
                         items(state.stories, key = { "st_${it.id}" }) { group ->
-                            val ring = if (group.unseen) Brush.sweepGradient(listOf(ext.accent, ext.accentSecondary, Color(0xFFEC4899), ext.accent))
-                            else Brush.linearGradient(listOf(ext.subtleText.copy(alpha = 0.35f), ext.subtleText.copy(alpha = 0.35f)))
+                            val ring = if (group.unseen) Brush.linearGradient(listOf(ext.accent, StatusOnline))
+                            else Brush.linearGradient(listOf(MaterialTheme.colorScheme.outline, MaterialTheme.colorScheme.outline))
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.width(66.dp).clickable { onOpenStoryGroup(group) }
+                                modifier = Modifier.width(62.dp).clickable { onOpenStoryGroup(group) }
                             ) {
                                 UchqunAvatar(
                                     name = group.name,
                                     photoUrl = api.photoUrl(group.id),
-                                    size = 60.dp,
+                                    size = 54.dp,
                                     ringBrush = ring
                                 )
                                 Spacer(Modifier.height(4.dp))
-                                Text(group.name.substringBefore(" "), fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(group.name.substringBefore(" "), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.6.dp)
                 }
+            }
 
-                // Pinned Chats Glass Card Strip
-                if (pinnedCards.isNotEmpty()) {
-                    item(key = "pinned_strip") {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            items(pinnedCards, key = { "pin_${it.id}" }) { dlg ->
-                                GlassCard(
-                                    cornerRadius = 20.dp,
-                                    glow = dlg.unread > 0,
-                                    onClick = { onOpenChat(dlg) },
-                                    modifier = Modifier.width(128.dp)
-                                ) {
-                                    Column(modifier = Modifier.padding(11.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                                            UchqunAvatar(
-                                                name = dlg.name,
-                                                photoUrl = api.photoUrl(dlg.id),
-                                                size = 38.dp,
-                                                isSaved = dlg.id == "me" || dlg.name == "Saqlangan xabarlar"
-                                            )
-                                            if (dlg.unread > 0) {
-                                                Box(
-                                                    modifier = Modifier.clip(CircleShape).background(ext.accentGradient).padding(horizontal = 6.dp, vertical = 2.dp)
-                                                ) {
-                                                    Text("${dlg.unread}", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
-                                                }
-                                            } else {
-                                                Icon(Icons.Default.PushPin, contentDescription = null, tint = ext.accent, modifier = Modifier.size(13.dp))
-                                            }
-                                        }
-                                        Spacer(Modifier.height(7.dp))
-                                        Text(dlg.name, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(dlg.last, color = ext.subtleText, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
+            // Owner Announcement (clean inline strip if active)
+            if (announcement != null && !state.showArchived && !state.showHidden && state.searchQuery.isBlank()) {
+                item(key = "announcement") {
+                    LaunchedEffect(announcement.id) { scope.launch { api.trackAdEvent(announcement.id, "v") } }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(ext.accentSoft.copy(alpha = 0.35f))
+                            .clickable {
+                                if (announcement.url.isNotBlank()) {
+                                    scope.launch { api.trackAdEvent(announcement.id, "c") }
+                                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(announcement.url))) }
                                 }
                             }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Outlined.Campaign, contentDescription = null, tint = ext.accent, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            if (announcement.title.isNotBlank()) {
+                                Text(announcement.title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Text(announcement.text, style = MaterialTheme.typography.bodySmall, color = ext.subtleText, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.6.dp)
                 }
+            }
 
-                // Smart Folder Pills
-                item(key = "folders_row") {
-                    val folders = listOf(
-                        ChatFolder.ALL to strings.folderAll,
-                        ChatFolder.PRIVATE to strings.folderPrivate,
-                        ChatFolder.GROUPS to strings.folderGroups,
-                        ChatFolder.CHANNELS to strings.folderChannels,
-                        ChatFolder.BOTS to strings.folderBots,
-                        ChatFolder.UNREAD to strings.folderUnread,
-                        ChatFolder.CRM to "CRM",
-                    )
+            // Archive Row (only in main view if there are archived chats)
+            if (!state.showArchived && !state.showHidden && state.searchQuery.isBlank() && state.archivedDialogs.isNotEmpty() && state.folder == ChatFolder.ALL) {
+                item(key = "archive_row") {
                     Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onToggleArchiveView() }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .testTag("archive_toggle_row"),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        folders.forEach { (f, title) ->
-                            val selected = state.folder == f
-                            Surface(
-                                onClick = { onFolderChange(f) },
-                                shape = RoundedCornerShape(18.dp),
-                                color = if (selected) Color.Transparent else ext.glassSurface,
-                                border = BorderStroke(1.dp, if (selected) Color.Transparent else ext.glassBorder),
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .then(if (selected) Modifier.background(ext.accentGradient) else Modifier)
-                                    .testTag("folder_${f.key}")
-                            ) {
-                                Text(
-                                    text = title,
-                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                                )
-                            }
+                        Box(
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Outlined.Archive, contentDescription = null, tint = ext.subtleText)
                         }
-                    }
-                }
-
-                // Archive card bar
-                item(key = "archive_bar") {
-                    GlassCard(
-                        cornerRadius = 18.dp,
-                        onClick = onToggleArchiveView,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp).testTag("archive_toggle_row")
-                    ) {
-                        Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(strings.archived, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = state.archivedDialogs.take(3).joinToString(", ") { it.name },
+                                color = ext.subtleText,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        val archUnread = state.archivedDialogs.sumOf { it.unread }
+                        if (archUnread > 0) {
                             Box(
-                                modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(ext.accentSoft),
-                                contentAlignment = Alignment.Center
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(ext.subtleText.copy(alpha = 0.45f))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
                             ) {
-                                Icon(Icons.Default.Archive, contentDescription = null, tint = ext.accent, modifier = Modifier.size(18.dp))
+                                Text("$archUnread", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
-                            Spacer(Modifier.width(12.dp))
-                            Text(strings.archived, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = ext.subtleText)
                         }
                     }
-                }
-            } else if (state.showArchived || state.showHidden) {
-                item(key = "back_special") {
-                    TextButton(
-                        onClick = { if (state.showHidden) onCloseHidden() else onToggleArchiveView() },
-                        modifier = Modifier.padding(horizontal = 12.dp)
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(strings.back)
-                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp, modifier = Modifier.padding(start = 82.dp))
                 }
             }
 
             if (state.dialogsLoading && filteredDialogs.isEmpty()) {
                 item(key = "loading") {
-                    Box(modifier = Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
+                    Box(modifier = Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
                     }
                 }
             } else if (filteredDialogs.isEmpty() && state.globalResults.isEmpty()) {
                 item(key = "empty") {
-                    GlassCard(modifier = Modifier.fillMaxWidth().padding(24.dp)) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(32.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(Icons.Outlined.Forum, contentDescription = null, tint = ext.accent, modifier = Modifier.size(48.dp))
-                            Spacer(Modifier.height(10.dp))
-                            Text(strings.noChats, color = ext.subtleText, fontWeight = FontWeight.Medium)
-                            Spacer(Modifier.height(12.dp))
-                            FilledTonalButton(onClick = onRefresh) { Text(strings.retry) }
-                        }
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 64.dp, horizontal = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null, tint = ext.subtleText, modifier = Modifier.size(48.dp))
+                        Spacer(Modifier.height(12.dp))
+                        Text(strings.noChats, color = ext.subtleText, style = MaterialTheme.typography.bodyLarge)
+                        Spacer(Modifier.height(12.dp))
+                        TextButton(onClick = onRefresh) { Text(strings.retry) }
                     }
                 }
             } else {
@@ -741,13 +775,17 @@ private fun ChatsTabContent(
                         api = api,
                         compact = state.prefs.compactMode,
                         isHidden = state.prefs.hiddenChatIds.contains(dlg.id),
-                        crmInfo = crmMap[dlg.id],
                         strings = strings,
                         onClick = { onOpenChat(dlg) },
                         onToggleMute = { onToggleMute(dlg) },
                         onToggleArchive = { onToggleArchive(dlg) },
                         onToggleHide = { onToggleHideChat(dlg.id) },
                         onDelete = { onDeleteDialog(dlg) },
+                    )
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        thickness = 0.5.dp,
+                        modifier = Modifier.padding(start = if (state.prefs.compactMode) 74.dp else 82.dp)
                     )
                 }
             }
@@ -758,16 +796,27 @@ private fun ChatsTabContent(
                         text = strings.globalSearch,
                         style = MaterialTheme.typography.labelLarge,
                         color = ext.accent,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                     )
                 }
                 items(state.globalResults, key = { "glb_${it.id}" }) { dlg ->
                     DialogRowItem(
                         dialog = dlg.copy(last = if (dlg.username.isNotBlank()) "@${dlg.username}" else dlg.kind),
-                        api = api, compact = true, isHidden = false, crmInfo = crmMap[dlg.id], strings = strings,
+                        api = api,
+                        compact = true,
+                        isHidden = false,
+                        strings = strings,
                         onClick = { onOpenChat(dlg) },
-                        onToggleMute = {}, onToggleArchive = {}, onToggleHide = {}, onDelete = {},
+                        onToggleMute = {},
+                        onToggleArchive = {},
+                        onToggleHide = {},
+                        onDelete = {},
+                    )
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        thickness = 0.5.dp,
+                        modifier = Modifier.padding(start = 74.dp)
                     )
                 }
             }
@@ -775,13 +824,13 @@ private fun ChatsTabContent(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DialogRowItem(
     dialog: DialogItem,
     api: UchqunApiClient,
     compact: Boolean,
     isHidden: Boolean,
-    crmInfo: ChatCrmInfo?,
     strings: I18n.Strings,
     onClick: () -> Unit,
     onToggleMute: () -> Unit,
@@ -791,26 +840,24 @@ private fun DialogRowItem(
 ) {
     val ext = UchqunTheme.colors
     var menuOpen by remember { mutableStateOf(false) }
-    val avatarSize = if (compact) 46.dp else 56.dp
+    val avatarSize = if (compact) 46.dp else 54.dp
     val (badgeColor, badgeIcon) = when (dialog.kind) {
-        "channel" -> Color(0xFF8B5CF6) to Icons.Default.Campaign
+        "channel" -> Color(0xFF6366F1) to Icons.Default.Campaign
         "group" -> Color(0xFF0EA5E9) to Icons.Default.Groups
         "bot" -> Color(0xFF10B981) to Icons.Default.SmartToy
         else -> null to null
     }
 
-    GlassCard(
-        cornerRadius = 20.dp,
-        strong = dialog.unread > 0,
-        glow = dialog.unread > 0 && !dialog.muted,
-        onClick = onClick,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = if (compact) 2.5.dp else 4.dp)
-            .testTag("dialog_row_${dialog.id}")
-    ) {
+    Box {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 11.dp, end = 4.dp, top = if (compact) 8.dp else 10.dp, bottom = if (compact) 8.dp else 10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = { menuOpen = true }
+                )
+                .padding(horizontal = 16.dp, vertical = if (compact) 8.dp else 11.dp)
+                .testTag("dialog_row_${dialog.id}"),
             verticalAlignment = Alignment.CenterVertically
         ) {
             UchqunAvatar(
@@ -826,48 +873,37 @@ private fun DialogRowItem(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = dialog.name,
-                        fontWeight = FontWeight.ExtraBold,
-                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.5.sp),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     if (dialog.muted) {
-                        Spacer(Modifier.width(4.dp))
-                        Icon(Icons.AutoMirrored.Filled.VolumeOff, contentDescription = null, tint = ext.subtleText, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Icon(
+                            Icons.AutoMirrored.Filled.VolumeOff,
+                            contentDescription = "Ovozsiz",
+                            tint = ext.subtleText,
+                            modifier = Modifier.size(14.dp)
+                        )
                     }
-                    if (dialog.pinned) {
-                        Spacer(Modifier.width(4.dp))
-                        Icon(Icons.Default.PushPin, contentDescription = null, tint = ext.accent, modifier = Modifier.size(13.dp))
-                    }
-                    val crmTag = crmInfo?.let { CrmTag.fromKey(it.tagKey) }
-                    if (crmTag != null) {
-                        val tagColor = Color(crmTag.colorHex)
-                        Spacer(Modifier.width(6.dp))
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = tagColor.copy(alpha = 0.18f),
-                            border = BorderStroke(0.8.dp, tagColor.copy(alpha = 0.55f))
-                        ) {
-                            Text(
-                                text = crmTag.label,
-                                color = tagColor,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
-                            )
-                        }
-                    }
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = formatTimeShort(dialog.date),
+                        fontSize = 12.sp,
+                        color = if (dialog.unread > 0 && !dialog.muted) ext.accent else ext.subtleText,
+                        fontWeight = if (dialog.unread > 0 && !dialog.muted) FontWeight.SemiBold else FontWeight.Normal
+                    )
                 }
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (dialog.thumb > 0) {
                         AsyncImage(
                             model = api.thumbUrl(dialog.id, dialog.thumb),
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(19.dp).clip(RoundedCornerShape(5.dp))
+                            modifier = Modifier.size(18.dp).clip(RoundedCornerShape(4.dp))
                         )
                         Spacer(Modifier.width(6.dp))
                     }
@@ -877,52 +913,47 @@ private fun DialogRowItem(
                     }
                     Text(
                         text = dialog.last,
-                        color = if (dialog.unread > 0) MaterialTheme.colorScheme.onSurface else ext.subtleText,
-                        fontWeight = if (dialog.unread > 0) FontWeight.Medium else FontWeight.Normal,
-                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.subtleText,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
-                }
-            }
-            Spacer(Modifier.width(6.dp))
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = formatTimeShort(dialog.date),
-                    fontSize = 11.sp,
-                    color = if (dialog.unread > 0) ext.accent else ext.subtleText,
-                    fontWeight = if (dialog.unread > 0) FontWeight.ExtraBold else FontWeight.Normal
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
                     if (dialog.unread > 0) {
+                        Spacer(Modifier.width(8.dp))
                         Box(
                             modifier = Modifier
+                                .heightIn(min = 21.dp)
+                                .widthIn(min = 21.dp)
                                 .clip(CircleShape)
-                                .background(
-                                    if (dialog.muted) Brush.linearGradient(listOf(ext.subtleText.copy(alpha = 0.5f), ext.subtleText.copy(alpha = 0.5f)))
-                                    else ext.accentGradient
-                                )
-                                .padding(horizontal = 8.dp, vertical = 2.5.dp)
+                                .background(if (dialog.muted) ext.subtleText.copy(alpha = 0.45f) else ext.accent)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = if (dialog.unread > 999) "999+" else "${dialog.unread}",
                                 color = Color.White,
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.ExtraBold,
+                                fontWeight = FontWeight.Bold,
                             )
                         }
-                    }
-                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "More", tint = ext.subtleText, modifier = Modifier.size(18.dp))
-                    }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(text = { Text(if (dialog.muted) strings.unmute else strings.mute) }, onClick = { menuOpen = false; onToggleMute() })
-                        DropdownMenuItem(text = { Text(if (dialog.archived) strings.unarchive else strings.archive) }, onClick = { menuOpen = false; onToggleArchive() })
-                        DropdownMenuItem(text = { Text(if (isHidden) strings.unhideChat else strings.hideChat) }, onClick = { menuOpen = false; onToggleHide() })
-                        DropdownMenuItem(text = { Text(strings.delete, color = StatusDanger) }, onClick = { menuOpen = false; onDelete() })
+                    } else if (dialog.pinned) {
+                        Spacer(Modifier.width(8.dp))
+                        Icon(
+                            Icons.Default.PushPin,
+                            contentDescription = "Mahkamlangan",
+                            tint = ext.subtleText,
+                            modifier = Modifier.size(15.dp)
+                        )
                     }
                 }
             }
+        }
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenuItem(text = { Text(if (dialog.muted) strings.unmute else strings.mute) }, onClick = { menuOpen = false; onToggleMute() })
+            DropdownMenuItem(text = { Text(if (dialog.archived) strings.unarchive else strings.archive) }, onClick = { menuOpen = false; onToggleArchive() })
+            DropdownMenuItem(text = { Text(if (isHidden) strings.unhideChat else strings.hideChat) }, onClick = { menuOpen = false; onToggleHide() })
+            DropdownMenuItem(text = { Text(strings.delete, color = StatusDanger) }, onClick = { menuOpen = false; onDelete() })
         }
     }
 }
@@ -934,7 +965,6 @@ private fun ContactsTabContent(
     api: UchqunApiClient,
     onOpenChat: (DialogItem) -> Unit,
     onSearchChange: (String) -> Unit,
-    bottomPadding: Dp,
 ) {
     val ext = UchqunTheme.colors
     var filter by remember { mutableStateOf("") }
@@ -942,35 +972,55 @@ private fun ContactsTabContent(
         if (filter.isBlank()) state.contacts
         else state.contacts.filter { it.name.contains(filter, ignoreCase = true) }
     }
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surface)
+            .statusBarsPadding()
+    ) {
         Text(
             text = strings.contacts,
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.ExtraBold,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
         )
         OutlinedTextField(
             value = filter,
             onValueChange = { filter = it; onSearchChange(it) },
-            placeholder = { Text(strings.search) },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = ext.accent) },
+            placeholder = { Text(strings.search, color = ext.subtleText) },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = ext.subtleText) },
             singleLine = true,
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                focusedBorderColor = Color.Transparent,
+                unfocusedBorderColor = Color.Transparent,
+            ),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
         )
-        LazyColumn(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp).let { PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = bottomPadding) }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
             items(shown, key = { "c_${it.id}" }) { contact ->
-                GlassCard(cornerRadius = 18.dp, onClick = { onOpenChat(contact) }) {
-                    Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        UchqunAvatar(name = contact.name, photoUrl = api.photoUrl(contact.id), size = 46.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Text(contact.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenChat(contact) }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    UchqunAvatar(name = contact.name, photoUrl = api.photoUrl(contact.id), size = 46.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Text(contact.name, style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.5.sp), fontWeight = FontWeight.Medium)
                 }
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = 76.dp)
+                )
             }
             if (shown.isEmpty()) {
                 item {
-                    Box(modifier = Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
+                    Box(modifier = Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
                         Text(strings.nothingFound, color = ext.subtleText)
                     }
                 }
@@ -1021,9 +1071,9 @@ private fun StoryViewerDialog(
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    UchqunAvatar(name = group.name, photoUrl = api.photoUrl(group.id), size = 38.dp)
+                    UchqunAvatar(name = group.name, photoUrl = api.photoUrl(group.id), size = 36.dp)
                     Spacer(Modifier.width(10.dp))
-                    Text(group.name, color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text(group.name, color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Default.Close, contentDescription = strings.close, tint = Color.White)
                     }
@@ -1034,7 +1084,9 @@ private fun StoryViewerDialog(
                 Box(modifier = Modifier.weight(1f).fillMaxHeight().clickable { if (index < group.stories.lastIndex) index++ else onDismiss() })
             }
             Column(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding().padding(20.dp)) {
-                if (!story?.caption.isNullOrBlank()) Text(story?.caption.orEmpty(), color = Color.White, style = MaterialTheme.typography.bodyLarge)
+                if (!story?.caption.isNullOrBlank()) {
+                    Text(story?.caption.orEmpty(), color = Color.White, style = MaterialTheme.typography.bodyLarge)
+                }
                 if (group.self) {
                     TextButton(onClick = { showViews = !showViews }) {
                         Icon(Icons.Default.Visibility, contentDescription = null, tint = Color.White)
@@ -1042,8 +1094,16 @@ private fun StoryViewerDialog(
                         Text("${viewsInfo.size} ${strings.views}", color = Color.White)
                     }
                     AnimatedVisibility(visible = showViews) {
-                        GlassCard(cornerRadius = 18.dp, modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp)) {
-                            viewsInfo.forEach { v -> Text("${v.name} ${if (v.like) "❤️" else ""}", modifier = Modifier.padding(10.dp)) }
+                        Surface(
+                            color = Color(0xCC161B22),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp)
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                viewsInfo.forEach { v ->
+                                    Text("${v.name} ${if (v.like) "❤️" else ""}", color = Color.White, modifier = Modifier.padding(6.dp))
+                                }
+                            }
                         }
                     }
                 }
