@@ -61,6 +61,10 @@ class MainActivity : ComponentActivity() {
             val state by vm.ui.collectAsStateWithLifecycle()
             val playerState by vm.player.state.collectAsStateWithLifecycle()
             val recordingState by vm.recorder.state.collectAsStateWithLifecycle()
+            val autoReplyConfig by vm.productivity.autoReply.collectAsStateWithLifecycle()
+            val autoReplyLogs by vm.productivity.logs.collectAsStateWithLifecycle()
+            val templates by vm.productivity.templates.collectAsStateWithLifecycle()
+            val notes by vm.productivity.notes.collectAsStateWithLifecycle()
             val strings = remember(state.prefs.lang) { I18n.of(state.prefs.lang) }
             val scope = rememberCoroutineScope()
 
@@ -137,12 +141,6 @@ class MainActivity : ComponentActivity() {
                                     val next = if (state.prefs.themeMode == "dark") "light" else "dark"
                                     scope.launch { vm.prefsStore.updateTheme(next) }
                                 },
-                                onServerUrlSave = { url ->
-                                    scope.launch {
-                                        vm.prefsStore.updateServerUrl(url)
-                                        vm.showToast("✓ ${strings.serverUrl}")
-                                    }
-                                },
                                 onSendCode = vm::sendCode,
                                 onSubmitCode = vm::submitCode,
                                 onSubmitPassword = vm::submitPassword,
@@ -157,6 +155,10 @@ class MainActivity : ComponentActivity() {
                                 strings = strings,
                                 api = vm.api,
                                 playerState = playerState,
+                                autoReplyConfig = autoReplyConfig,
+                                autoReplyLogsCount = autoReplyLogs.size,
+                                templatesCount = templates.size,
+                                notesCount = notes.size,
                                 onTabChange = vm::setTab,
                                 onFolderChange = vm::setFolder,
                                 onSearchChange = vm::setSearchQuery,
@@ -164,6 +166,11 @@ class MainActivity : ComponentActivity() {
                                 onRefresh = vm::refreshAll,
                                 onToggleArchiveView = vm::toggleShowArchived,
                                 onToggleGhost = vm::toggleGhostMode,
+                                onToggleAutoReplyQuick = {
+                                    val nextOn = !autoReplyConfig.enabled
+                                    vm.productivity.updateAutoReply { it.copy(enabled = nextOn) }
+                                    vm.showToast(if (nextOn) "Avtojavob yoqildi ✓" else "Avtojavob o‘chirildi")
+                                },
                                 onLockApp = vm::lockNow,
                                 onOpenHiddenRequest = {
                                     if (state.prefs.hiddenPassHash.isEmpty()) vm.unlockHiddenChats("")
@@ -191,10 +198,12 @@ class MainActivity : ComponentActivity() {
                                 api = vm.api,
                                 playerState = playerState,
                                 recordingState = recordingState,
+                                templates = templates,
                                 initialDraft = vm.prefsStore.getDraft(sc.dialog.id),
                                 onDraftChange = { d -> vm.prefsStore.saveDraft(sc.dialog.id, d) },
                                 onBack = { vm.goBack() },
                                 onOpenProfile = { vm.navigate(AppScreen.Profile(sc.dialog.id, sc.dialog.name)) },
+                                onOpenTemplates = { vm.navigate(AppScreen.Templates) },
                                 onSendMessage = { txt, at -> vm.sendMessage(sc.dialog.id, txt, at) },
                                 onReply = vm::setReplyingTo,
                                 onEdit = vm::setEditingMessage,
@@ -345,9 +354,38 @@ class MainActivity : ComponentActivity() {
                             api = vm.api, strings = strings, onBack = { vm.goBack() },
                         )
 
+                        is AppScreen.AutoReply -> AutoReplyScreen(
+                            config = autoReplyConfig,
+                            logs = autoReplyLogs,
+                            strings = strings,
+                            onBack = { vm.goBack() },
+                            onUpdateConfig = vm.productivity::updateAutoReply,
+                            onClearLogs = vm.productivity::clearLogs,
+                            onOpenBusiness = { vm.navigate(AppScreen.Business) },
+                        )
+
+                        is AppScreen.Templates -> TemplatesScreen(
+                            templates = templates,
+                            strings = strings,
+                            onBack = { vm.goBack() },
+                            onAdd = vm.productivity::addTemplate,
+                            onDelete = vm.productivity::deleteTemplate,
+                        )
+
+                        is AppScreen.SmartTools -> SmartToolsScreen(
+                            autoReplyEnabled = autoReplyConfig.enabled,
+                            notes = notes,
+                            strings = strings,
+                            onBack = { vm.goBack() },
+                            onOpenScreen = vm::navigate,
+                            onAddNote = { title, body -> vm.productivity.addOrUpdateNote(title, body) },
+                            onDeleteNote = vm.productivity::deleteNote,
+                        )
+
                         is AppScreen.About -> AboutScreen(
-                            strings = strings, serverUrl = state.prefs.serverUrl,
-                            onBack = { vm.goBack() }, onLogout = vm::logout,
+                            strings = strings,
+                            onBack = { vm.goBack() },
+                            onLogout = vm::logout,
                         )
                     }
 

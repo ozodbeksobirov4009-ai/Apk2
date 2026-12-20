@@ -8,6 +8,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -15,6 +16,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -26,6 +28,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -60,10 +63,12 @@ fun ChatScreen(
     api: UchqunApiClient,
     playerState: PlayerState,
     recordingState: RecordingState,
+    templates: List<QuickTemplate>,
     initialDraft: String,
     onDraftChange: (String) -> Unit,
     onBack: () -> Unit,
     onOpenProfile: () -> Unit,
+    onOpenTemplates: () -> Unit,
     onSendMessage: (String, Long) -> Unit,
     onReply: (ChatMessage?) -> Unit,
     onEdit: (ChatMessage?) -> Unit,
@@ -97,6 +102,9 @@ fun ChatScreen(
 
     var text by remember(dialog.id) { mutableStateOf(initialDraft) }
     var showStickers by remember { mutableStateOf(false) }
+    var showStyler by remember { mutableStateOf(false) }
+    var showTemplates by remember { mutableStateOf(false) }
+    var selectedStyle by remember { mutableStateOf(FancyStyle.NORMAL) }
     var showSearch by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var showPinsSheet by remember { mutableStateOf(false) }
@@ -121,34 +129,38 @@ fun ChatScreen(
     val channelAd = remember(state.ads, dialog.kind) {
         if (dialog.kind == "channel") state.ads.firstOrNull { it.type == "ad" } else null
     }
+    val smartReplies = remember(dialog.kind) {
+        if (dialog.kind == "channel") emptyList()
+        else listOf("👍 Yaxshi", "Rahmat! 🙏", "Hozir yozaman", "Keyinroq gaplashamiz")
+    }
 
     Column(modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-        // Glass Chat Header
+        // Sleek Obsidian Header
         Surface(
             color = ext.glassSurfaceStrong,
-            border = BorderStroke(1.dp, ext.glassBorder),
+            border = BorderStroke(1.dp, ext.specularBorder),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBack, modifier = Modifier.testTag("chat_back_btn")) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back)
                 }
                 Row(
-                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { onOpenProfile() }.padding(4.dp),
+                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable { onOpenProfile() }.padding(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     UchqunAvatar(
                         name = dialog.name,
                         photoUrl = api.photoUrl(dialog.id),
-                        size = 40.dp,
+                        size = 42.dp,
                         isSaved = dialog.id == "me" || dialog.name == "Saqlangan xabarlar"
                     )
                     Spacer(Modifier.width(10.dp))
                     Column {
-                        Text(dialog.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(dialog.name, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             text = when (dialog.kind) {
                                 "channel" -> strings.folderChannels
@@ -157,7 +169,7 @@ fun ChatScreen(
                                 else -> if (state.ghostMode) strings.ghostOn else strings.online
                             },
                             fontSize = 11.sp,
-                            color = ext.subtleText
+                            color = ext.accent
                         )
                     }
                 }
@@ -175,9 +187,9 @@ fun ChatScreen(
             }
         }
 
-        // In-Chat Search Bar
+        // In-Chat Search
         AnimatedVisibility(visible = showSearch) {
-            Surface(color = ext.glassSurfaceStrong, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), shape = RoundedCornerShape(14.dp)) {
+            GlassCard(cornerRadius = 16.dp, strong = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
                 Column(modifier = Modifier.padding(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextField(
@@ -186,10 +198,8 @@ fun ChatScreen(
                             placeholder = { Text(strings.search) },
                             singleLine = true,
                             colors = TextFieldDefaults.colors(
-                                focusedContainerColor = Color.Transparent,
-                                unfocusedContainerColor = Color.Transparent,
-                                focusedIndicatorColor = Color.Transparent,
-                                unfocusedIndicatorColor = Color.Transparent,
+                                focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
                             ),
                             modifier = Modifier.weight(1f)
                         )
@@ -200,9 +210,7 @@ fun ChatScreen(
                     state.chatSearchHits.take(4).forEach { hit ->
                         Text(
                             text = "${hit.who}: ${hit.text}",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.fillMaxWidth().clickable {
                                 val idx = state.activeMessages.indexOfFirst { it.id == hit.id }
                                 if (idx >= 0) scope.launch { listState.animateScrollToItem(idx) }
@@ -216,20 +224,11 @@ fun ChatScreen(
 
         // Music Mini Bar
         AnimatedVisibility(visible = playerState.isActive && state.prefs.showMusicBar) {
-            Surface(
-                onClick = onOpenMusicPlayer,
-                color = ext.accentSoft,
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            Surface(onClick = onOpenMusicPlayer, color = ext.accentSoft, modifier = Modifier.fillMaxWidth()) {
                 Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.MusicNote, contentDescription = null, tint = ext.accent, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "${playerState.current?.title.orEmpty()} — ${playerState.current?.artist.orEmpty()}",
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Text("${playerState.current?.title.orEmpty()} — ${playerState.current?.artist.orEmpty()}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     IconButton(onClick = onTogglePlayPause) {
                         Icon(if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null, tint = ext.accent)
                     }
@@ -240,17 +239,12 @@ fun ChatScreen(
         // Pinned Message Bar
         if (state.pinnedMessages.isNotEmpty() && state.prefs.showPinBar) {
             val topPin = state.pinnedMessages.first()
-            Surface(
-                onClick = { showPinsSheet = true },
-                color = ext.glassSurfaceStrong,
-                border = BorderStroke(0.5.dp, ext.glassBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            Surface(onClick = { showPinsSheet = true }, color = ext.glassSurfaceStrong, border = BorderStroke(0.5.dp, ext.glassBorder), modifier = Modifier.fillMaxWidth()) {
                 Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.width(3.dp).height(26.dp).background(ext.accent, RoundedCornerShape(2.dp)))
+                    Box(Modifier.width(3.dp).height(26.dp).background(ext.accentGradient, RoundedCornerShape(2.dp)))
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(strings.pinnedMessages, fontSize = 11.sp, color = ext.accent, fontWeight = FontWeight.Bold)
+                        Text(strings.pinnedMessages, fontSize = 11.sp, color = ext.accent, fontWeight = FontWeight.ExtraBold)
                         Text(topPin.text.ifBlank { topPin.info }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                     }
                     Icon(Icons.Default.PushPin, contentDescription = null, tint = ext.accent, modifier = Modifier.size(16.dp))
@@ -258,32 +252,23 @@ fun ChatScreen(
             }
         }
 
-        // Messages List
+        // Messages
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             if (state.messagesLoading && state.activeMessages.isEmpty()) {
                 CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
             } else if (state.activeMessages.isEmpty()) {
-                GlassCard(modifier = Modifier.align(Alignment.Center).padding(28.dp)) {
-                    Text(strings.noMessages, modifier = Modifier.padding(20.dp), color = ext.subtleText)
+                GlassCard(modifier = Modifier.align(Alignment.Center).padding(28.dp), glow = true) {
+                    Text(strings.noMessages, modifier = Modifier.padding(22.dp), color = ext.subtleText, fontWeight = FontWeight.Medium)
                 }
             } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(vertical = 8.dp)
-                ) {
+                LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
                     items(state.activeMessages, key = { "m_${it.id}" }) { msg ->
                         val replyText = if (msg.reply > 0) messagesById[msg.reply]?.let { it.text.ifBlank { it.info } } else null
                         MessageBubbleCard(
-                            msg = msg,
-                            chatId = dialog.id,
-                            api = api,
-                            strings = strings,
-                            showEdited = state.prefs.showEdited,
-                            showDeleted = state.prefs.showDeleted,
+                            msg = msg, chatId = dialog.id, api = api, strings = strings,
+                            showEdited = state.prefs.showEdited, showDeleted = state.prefs.showDeleted,
                             isGroupOrChannel = dialog.kind == "group" || dialog.kind == "channel",
-                            replySnippet = replyText,
-                            transcription = state.transcriptions[msg.id],
+                            replySnippet = replyText, transcription = state.transcriptions[msg.id],
                             isPlayingThis = playerState.isPlaying && playerState.current?.chat == dialog.id && playerState.current?.msg == msg.id,
                             onLongPress = { selectedMsg = msg },
                             onReactTap = { emoji -> onReact(msg.id, emoji) },
@@ -299,6 +284,7 @@ fun ChatScreen(
                             LaunchedEffect(channelAd.id) { api.trackAdEvent(channelAd.id, "v") }
                             GlassCard(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                                borderBrush = ext.accentGradient,
                                 onClick = {
                                     if (channelAd.url.isNotBlank()) {
                                         scope.launch { api.trackAdEvent(channelAd.id, "c") }
@@ -307,7 +293,7 @@ fun ChatScreen(
                                 }
                             ) {
                                 Column(modifier = Modifier.padding(14.dp)) {
-                                    Text(strings.sponsored.uppercase(), fontSize = 10.sp, color = ext.accent, fontWeight = FontWeight.Bold)
+                                    Text(strings.sponsored.uppercase(), fontSize = 10.sp, color = ext.accent, fontWeight = FontWeight.ExtraBold)
                                     if (channelAd.title.isNotBlank()) Text(channelAd.title, fontWeight = FontWeight.Bold)
                                     Text(channelAd.text, style = MaterialTheme.typography.bodySmall, color = ext.subtleText)
                                 }
@@ -318,23 +304,21 @@ fun ChatScreen(
             }
         }
 
-        // Upload Progress Bar
+        // Upload Progress
         AnimatedVisibility(visible = state.uploadProgress.active) {
-            Surface(color = ext.glassSurfaceStrong, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), shape = RoundedCornerShape(14.dp)) {
+            GlassCard(cornerRadius = 16.dp, strong = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
                 Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("${state.uploadProgress.fileName} (${state.uploadProgress.percent}%)", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Spacer(Modifier.height(4.dp))
                         LinearProgressIndicator(progress = { state.uploadProgress.percent / 100f }, modifier = Modifier.fillMaxWidth())
                     }
-                    IconButton(onClick = onCancelUpload) {
-                        Icon(Icons.Default.Close, contentDescription = strings.cancel)
-                    }
+                    IconButton(onClick = onCancelUpload) { Icon(Icons.Default.Close, contentDescription = strings.cancel) }
                 }
             }
         }
 
-        // Reply / Edit Preview Bar
+        // Reply / Edit Bar
         AnimatedVisibility(visible = state.replyingTo != null || state.editingMessage != null) {
             val target = state.editingMessage ?: state.replyingTo
             Surface(color = ext.glassSurfaceStrong, modifier = Modifier.fillMaxWidth()) {
@@ -342,7 +326,7 @@ fun ChatScreen(
                     Icon(if (state.editingMessage != null) Icons.Default.Edit else Icons.Default.Reply, contentDescription = null, tint = ext.accent, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(if (state.editingMessage != null) strings.edit else strings.reply, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ext.accent)
+                        Text(if (state.editingMessage != null) strings.edit else strings.reply, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = ext.accent)
                         Text(target?.text.orEmpty().ifBlank { target?.info.orEmpty() }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                     }
                     IconButton(onClick = { onReply(null); onEdit(null); if (state.editingMessage != null) text = "" }) {
@@ -352,13 +336,90 @@ fun ChatScreen(
             }
         }
 
-        // Stickers Picker Panel
-        AnimatedVisibility(visible = showStickers) {
-            Surface(
-                color = ext.glassSurfaceStrong,
-                border = BorderStroke(1.dp, ext.glassBorder),
-                modifier = Modifier.fillMaxWidth().height(250.dp)
+        // Fancy Unicode Text Styler Bar
+        AnimatedVisibility(visible = showStyler && !dialog.readOnly) {
+            Surface(color = ext.glassSurfaceStrong, border = BorderStroke(0.5.dp, ext.glassBorder), modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FancyStyle.entries.forEach { st ->
+                        val sel = selectedStyle == st
+                        Surface(
+                            onClick = {
+                                selectedStyle = st
+                                if (text.isNotBlank() && st != FancyStyle.NORMAL) {
+                                    text = TextStyler.apply(text, st)
+                                    onDraftChange(text)
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (sel) ext.accentSoft else ext.glassSurface,
+                            border = BorderStroke(1.dp, if (sel) ext.accent else ext.glassBorder),
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(st.sample, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text(st.label, fontSize = 9.sp, color = ext.subtleText)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Quick Reply Templates Panel
+        AnimatedVisibility(visible = showTemplates && !dialog.readOnly) {
+            Surface(color = ext.glassSurfaceStrong, border = BorderStroke(0.5.dp, ext.glassBorder), modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Text("Tez javob shablonlari", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp, color = ext.accent, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { showTemplates = false; onOpenTemplates() }) { Text("Tahrirlash", fontSize = 11.sp) }
+                    }
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        templates.forEach { tpl ->
+                            Surface(
+                                onClick = {
+                                    text = if (text.isBlank()) tpl.text else "$text ${tpl.text}"
+                                    onDraftChange(text)
+                                    showTemplates = false
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                color = ext.accentSoft,
+                                border = BorderStroke(1.dp, ext.accent.copy(alpha = 0.35f)),
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Text(tpl.title, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Smart Reply Quick Chips
+        if (!dialog.readOnly && text.isBlank() && !showStickers && !showStyler && !showTemplates && smartReplies.isNotEmpty() && !recordingState.isRecording) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 3.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                smartReplies.forEach { chip ->
+                    Surface(
+                        onClick = { onSendMessage(chip, 0L) },
+                        shape = RoundedCornerShape(16.dp),
+                        color = ext.glassSurfaceElevated,
+                        border = BorderStroke(1.dp, ext.specularBorder),
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Text(chip, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp))
+                    }
+                }
+            }
+        }
+
+        // Stickers Picker
+        AnimatedVisibility(visible = showStickers) {
+            Surface(color = ext.glassSurfaceStrong, border = BorderStroke(1.dp, ext.glassBorder), modifier = Modifier.fillMaxWidth().height(250.dp)) {
                 Column {
                     Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(selected = true, onClick = { onSelectStickerSet(null) }, label = { Text("Recent", fontSize = 11.sp) })
@@ -381,40 +442,44 @@ fun ChatScreen(
             }
         }
 
-        // Composer Pill OR Read-Only Channel Bar
+        // Composer OR Read-only
         if (dialog.readOnly) {
             Surface(color = ext.glassSurfaceStrong, modifier = Modifier.fillMaxWidth()) {
                 Box(modifier = Modifier.padding(14.dp), contentAlignment = Alignment.Center) {
-                    Text(strings.readOnlyHint, color = ext.subtleText, fontWeight = FontWeight.Medium)
+                    Text(strings.readOnlyHint, color = ext.subtleText, fontWeight = FontWeight.SemiBold)
                 }
             }
         } else if (recordingState.isRecording) {
             Surface(
-                shape = RoundedCornerShape(28.dp),
+                shape = RoundedCornerShape(30.dp),
                 color = StatusDanger.copy(alpha = 0.16f),
-                border = BorderStroke(1.dp, StatusDanger.copy(alpha = 0.45f)),
+                border = BorderStroke(1.dp, StatusDanger.copy(alpha = 0.55f)),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.FiberManualRecord, contentDescription = null, tint = StatusDanger, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("${strings.recording} ${formatDuration(recordingState.elapsedSec)}", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text("${strings.recording} ${formatDuration(recordingState.elapsedSec)}", fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
                     TextButton(onClick = onCancelVoice) { Text(strings.cancel, color = StatusDanger) }
-                    IconButton(onClick = onStopVoice, modifier = Modifier.background(ext.accent, CircleShape)) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = strings.send, tint = Color.White)
+                    Box(modifier = Modifier.size(44.dp).clip(CircleShape).background(ext.accentGradient).clickable { onStopVoice() }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = strings.send, tint = Color.White, modifier = Modifier.size(20.dp))
                     }
                 }
             }
         } else {
             Surface(
-                shape = RoundedCornerShape(28.dp),
+                shape = RoundedCornerShape(30.dp),
                 color = ext.glassSurfaceStrong,
-                border = BorderStroke(1.dp, ext.glassBorder),
+                border = BorderStroke(1.dp, ext.specularBorder),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)
+                    .shadow(14.dp, RoundedCornerShape(30.dp), ambientColor = ext.cardGlow, spotColor = ext.cardGlow)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
-                    IconButton(onClick = { showStickers = !showStickers; if (showStickers) onLoadStickers() }, modifier = Modifier.testTag("chat_stickers_btn")) {
+                    IconButton(onClick = { showStickers = !showStickers; showStyler = false; showTemplates = false; if (showStickers) onLoadStickers() }, modifier = Modifier.testTag("chat_stickers_btn")) {
                         Icon(Icons.Default.EmojiEmotions, contentDescription = strings.stickers, tint = if (showStickers) ext.accent else ext.subtleText)
+                    }
+                    IconButton(onClick = { showStyler = !showStyler; showStickers = false; showTemplates = false }, modifier = Modifier.testTag("chat_styler_btn")) {
+                        Icon(Icons.Default.AutoAwesome, contentDescription = "Fonts", tint = if (showStyler) ext.accent else ext.subtleText)
                     }
                     TextField(
                         value = text,
@@ -422,13 +487,14 @@ fun ChatScreen(
                         placeholder = { Text(strings.messageHint, color = ext.subtleText) },
                         maxLines = 4,
                         colors = TextFieldDefaults.colors(
-                            focusedContainerColor = Color.Transparent,
-                            unfocusedContainerColor = Color.Transparent,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
+                            focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
                         ),
                         modifier = Modifier.weight(1f).testTag("chat_message_input")
                     )
+                    IconButton(onClick = { showTemplates = !showTemplates; showStickers = false; showStyler = false }, modifier = Modifier.testTag("chat_templates_btn")) {
+                        Icon(Icons.Default.Bolt, contentDescription = "Templates", tint = if (showTemplates) ext.accent else ext.subtleText)
+                    }
                     IconButton(onClick = onPickPhoto, modifier = Modifier.testTag("chat_photo_btn")) {
                         Icon(Icons.Default.Photo, contentDescription = strings.photo, tint = ext.subtleText)
                     }
@@ -436,26 +502,31 @@ fun ChatScreen(
                         Icon(Icons.Default.AttachFile, contentDescription = strings.file, tint = ext.subtleText)
                     }
                     if (text.isBlank()) {
-                        IconButton(onClick = onStartVoice, modifier = Modifier.testTag("chat_mic_btn")) {
+                        Box(
+                            modifier = Modifier.size(44.dp).clip(CircleShape).background(ext.accentSoft).clickable { onStartVoice() }.testTag("chat_mic_btn"),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Icon(Icons.Default.Mic, contentDescription = strings.recording, tint = ext.accent)
                         }
                     } else {
                         IconButton(onClick = { showSchedulePicker = true }, modifier = Modifier.testTag("chat_schedule_send_btn")) {
                             Icon(Icons.Default.ScheduleSend, contentDescription = strings.schedule, tint = ext.subtleText)
                         }
-                        Surface(
-                            onClick = {
-                                val toSend = text
-                                text = ""
-                                onSendMessage(toSend, 0L)
-                            },
-                            shape = CircleShape,
-                            color = ext.accent,
-                            modifier = Modifier.size(44.dp).testTag("chat_send_btn")
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .shadow(8.dp, CircleShape, ambientColor = ext.accent, spotColor = ext.accentSecondary)
+                                .clip(CircleShape)
+                                .background(ext.accentGradient)
+                                .clickable {
+                                    val toSend = text
+                                    text = ""
+                                    onSendMessage(toSend, 0L)
+                                }
+                                .testTag("chat_send_btn"),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = strings.send, tint = Color.White, modifier = Modifier.size(20.dp))
-                            }
+                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = strings.send, tint = Color.White, modifier = Modifier.size(20.dp))
                         }
                     }
                 }
@@ -470,10 +541,7 @@ fun ChatScreen(
             title = {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("👍", "❤️", "🔥", "😂", "👏", "😮").forEach { emoji ->
-                        Text(
-                            text = emoji, fontSize = 24.sp,
-                            modifier = Modifier.clickable { onReact(msg.id, emoji); selectedMsg = null }.padding(4.dp)
-                        )
+                        Text(emoji, fontSize = 24.sp, modifier = Modifier.clickable { onReact(msg.id, emoji); selectedMsg = null }.padding(4.dp))
                     }
                 }
             },
@@ -486,31 +554,18 @@ fun ChatScreen(
                         Triple(strings.saveToSaved, Icons.Default.Bookmark) { onSave(msg.id) },
                         Triple(if (msg.pinned) strings.unpin else strings.pin, Icons.Default.PushPin) { onPin(msg.id, !msg.pinned) },
                     ).forEach { (label, icon, act) ->
-                        ListItem(
-                            headlineContent = { Text(label) },
-                            leadingContent = { Icon(icon, contentDescription = null) },
-                            modifier = Modifier.clickable { act(); selectedMsg = null }
-                        )
+                        ListItem(headlineContent = { Text(label) }, leadingContent = { Icon(icon, contentDescription = null) }, modifier = Modifier.clickable { act(); selectedMsg = null })
                     }
                     if (msg.out && msg.text.isNotBlank()) {
-                        ListItem(
-                            headlineContent = { Text(strings.edit) },
-                            leadingContent = { Icon(Icons.Default.Edit, contentDescription = null) },
-                            modifier = Modifier.clickable { onEdit(msg); selectedMsg = null }
-                        )
+                        ListItem(headlineContent = { Text(strings.edit) }, leadingContent = { Icon(Icons.Default.Edit, contentDescription = null) }, modifier = Modifier.clickable { onEdit(msg); selectedMsg = null })
                     }
-                    ListItem(
-                        headlineContent = { Text(strings.delete, color = StatusDanger) },
-                        leadingContent = { Icon(Icons.Default.Delete, contentDescription = null, tint = StatusDanger) },
-                        modifier = Modifier.clickable { onDelete(msg.id, msg.out); selectedMsg = null }
-                    )
+                    ListItem(headlineContent = { Text(strings.delete, color = StatusDanger) }, leadingContent = { Icon(Icons.Default.Delete, contentDescription = null, tint = StatusDanger) }, modifier = Modifier.clickable { onDelete(msg.id, msg.out); selectedMsg = null })
                 }
             },
             confirmButton = { TextButton(onClick = { selectedMsg = null }) { Text(strings.close) } }
         )
     }
 
-    // Forward Dialog
     forwardMsg?.let { msg ->
         var anon by remember { mutableStateOf(false) }
         AlertDialog(
@@ -537,7 +592,6 @@ fun ChatScreen(
         )
     }
 
-    // Schedule Quick Picker
     if (showSchedulePicker) {
         val now = System.currentTimeMillis() / 1000L
         AlertDialog(
@@ -545,20 +599,12 @@ fun ChatScreen(
             title = { Text(strings.schedule) },
             text = {
                 Column {
-                    listOf(
-                        "+10 min" to 600L,
-                        "+1 hour" to 3600L,
-                        "+3 hours" to 10800L,
-                        "+1 day" to 86400L,
-                    ).forEach { (label, delta) ->
+                    listOf("+10 min" to 600L, "+1 hour" to 3600L, "+3 hours" to 10800L, "+1 day" to 86400L).forEach { (label, delta) ->
                         ListItem(
                             headlineContent = { Text(label) },
                             leadingContent = { Icon(Icons.Default.Schedule, contentDescription = null) },
                             modifier = Modifier.clickable {
-                                val t = text
-                                text = ""
-                                onSendMessage(t, now + delta)
-                                showSchedulePicker = false
+                                val t = text; text = ""; onSendMessage(t, now + delta); showSchedulePicker = false
                             }
                         )
                     }
@@ -568,7 +614,6 @@ fun ChatScreen(
         )
     }
 
-    // Pinned Sheet
     if (showPinsSheet) {
         ModalBottomSheet(onDismissRequest = { showPinsSheet = false }) {
             Column(modifier = Modifier.padding(16.dp)) {
@@ -578,9 +623,7 @@ fun ChatScreen(
                     ListItem(
                         headlineContent = { Text(p.text.ifBlank { p.info }, maxLines = 2) },
                         supportingContent = { Text(formatTimeShort(p.date)) },
-                        trailingContent = {
-                            IconButton(onClick = { onPin(p.id, false) }) { Icon(Icons.Default.Close, contentDescription = strings.unpin) }
-                        }
+                        trailingContent = { IconButton(onClick = { onPin(p.id, false) }) { Icon(Icons.Default.Close, contentDescription = strings.unpin) } }
                     )
                 }
                 Spacer(Modifier.height(20.dp))
@@ -588,7 +631,6 @@ fun ChatScreen(
         }
     }
 
-    // Scheduled Messages Sheet
     if (showScheduledSheet) {
         ModalBottomSheet(onDismissRequest = { showScheduledSheet = false }) {
             Column(modifier = Modifier.padding(16.dp)) {
@@ -610,12 +652,10 @@ fun ChatScreen(
         }
     }
 
-    // Comments Sheet
     commentsMsg?.let { cm ->
         CommentsSheet(chatId = dialog.id, msgId = cm.id, api = api, strings = strings, onDismiss = { commentsMsg = null })
     }
 
-    // Pinch-to-Zoom Image Lightbox
     lightboxUrl?.let { url ->
         var scale by remember { mutableStateOf(1f) }
         var offsetX by remember { mutableStateOf(0f) }
@@ -630,17 +670,10 @@ fun ChatScreen(
                 }
             ) {
                 AsyncImage(
-                    model = url,
-                    contentDescription = strings.photo,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize().graphicsLayer(
-                        scaleX = scale, scaleY = scale, translationX = offsetX, translationY = offsetY
-                    )
+                    model = url, contentDescription = strings.photo, contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize().graphicsLayer(scaleX = scale, scaleY = scale, translationX = offsetX, translationY = offsetY)
                 )
-                IconButton(
-                    onClick = { lightboxUrl = null },
-                    modifier = Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp)
-                ) {
+                IconButton(onClick = { lightboxUrl = null }, modifier = Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp)) {
                     Icon(Icons.Default.Close, contentDescription = strings.close, tint = Color.White)
                 }
             }
@@ -663,8 +696,7 @@ private fun CommentsSheet(
     var input by remember { mutableStateOf("") }
 
     LaunchedEffect(chatId, msgId) {
-        runCatching { api.getThread(chatId, msgId) }
-            .onSuccess { (n, list) -> if (n.isNotBlank()) title = n; comments = list }
+        runCatching { api.getThread(chatId, msgId) }.onSuccess { (n, list) -> if (n.isNotBlank()) title = n; comments = list }
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -680,21 +712,15 @@ private fun CommentsSheet(
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-                OutlinedTextField(
-                    value = input, onValueChange = { input = it },
-                    placeholder = { Text(strings.messageHint) },
-                    singleLine = true, shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.weight(1f)
-                )
+                OutlinedTextField(value = input, onValueChange = { input = it }, placeholder = { Text(strings.messageHint) }, singleLine = true, shape = RoundedCornerShape(18.dp), modifier = Modifier.weight(1f))
                 IconButton(onClick = {
                     val t = input.trim()
                     if (t.isNotEmpty()) {
                         input = ""
                         scope.launch {
-                            runCatching { api.postThreadComment(chatId, msgId, t) }
-                                .onSuccess {
-                                    runCatching { api.getThread(chatId, msgId) }.onSuccess { (_, list) -> comments = list }
-                                }
+                            runCatching { api.postThreadComment(chatId, msgId, t) }.onSuccess {
+                                runCatching { api.getThread(chatId, msgId) }.onSuccess { (_, list) -> comments = list }
+                            }
                         }
                     }
                 }) {

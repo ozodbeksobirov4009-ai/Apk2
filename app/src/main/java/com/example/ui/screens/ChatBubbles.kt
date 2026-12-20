@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -17,6 +18,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -33,6 +36,7 @@ import com.example.ui.components.formatDuration
 import com.example.ui.components.formatTimeShort
 import com.example.ui.theme.StatusDanger
 import com.example.ui.theme.UchqunTheme
+import kotlin.math.abs
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -59,45 +63,41 @@ fun MessageBubbleCard(
     val ctx = LocalContext.current
 
     if (msg.media == "service") {
-        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
             Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = ext.glassSurface,
-                border = BorderStroke(1.dp, ext.glassBorder)
+                shape = RoundedCornerShape(16.dp),
+                color = ext.glassSurfaceElevated,
+                border = BorderStroke(1.dp, ext.specularBorder)
             ) {
                 Text(
                     text = msg.info.ifBlank { msg.text },
                     style = MaterialTheme.typography.labelSmall,
                     color = ext.subtleText,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 5.dp)
                 )
             }
         }
         return
     }
 
-    val bubbleBg = when {
-        msg.deleted -> StatusDanger.copy(alpha = 0.14f)
-        msg.out -> ext.bubbleOut
-        else -> ext.bubbleIn
-    }
     val fg = if (msg.out && !msg.deleted) ext.bubbleOutContent else ext.bubbleInContent
-    val subFg = if (msg.out && !msg.deleted) Color.White.copy(alpha = 0.78f) else ext.subtleText
+    val subFg = if (msg.out && !msg.deleted) Color.White.copy(alpha = 0.80f) else ext.subtleText
     val shape = RoundedCornerShape(
-        topStart = 20.dp,
-        topEnd = 20.dp,
-        bottomStart = if (msg.out) 20.dp else 6.dp,
-        bottomEnd = if (msg.out) 6.dp else 20.dp,
+        topStart = 22.dp,
+        topEnd = 22.dp,
+        bottomStart = if (msg.out) 22.dp else 6.dp,
+        bottomEnd = if (msg.out) 6.dp else 22.dp,
     )
 
     Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.5.dp),
         horizontalAlignment = if (msg.out) Alignment.End else Alignment.Start
     ) {
         val isSticker = msg.media == "sticker" || msg.media == "vsticker" || msg.media == "tgs"
         if (isSticker) {
             Box(
-                modifier = Modifier.size(164.dp).combinedClickable(onClick = {}, onLongClick = onLongPress),
+                modifier = Modifier.size(168.dp).combinedClickable(onClick = {}, onLongClick = onLongPress),
                 contentAlignment = Alignment.Center
             ) {
                 AsyncImage(
@@ -108,59 +108,64 @@ fun MessageBubbleCard(
                 )
             }
         } else {
-            Surface(
-                shape = shape,
-                color = bubbleBg,
-                border = if (msg.out && !msg.deleted) null else BorderStroke(1.dp, if (msg.deleted) StatusDanger.copy(alpha = 0.45f) else ext.glassBorder),
+            val bubbleBrush = when {
+                msg.deleted -> Brush.linearGradient(listOf(StatusDanger.copy(alpha = 0.22f), StatusDanger.copy(alpha = 0.12f)))
+                msg.out -> ext.bubbleOutGradient
+                else -> Brush.linearGradient(listOf(ext.bubbleIn, ext.bubbleIn))
+            }
+            val borderStroke = when {
+                msg.deleted -> BorderStroke(1.dp, StatusDanger.copy(alpha = 0.55f))
+                msg.out -> BorderStroke(0.8.dp, Color.White.copy(alpha = 0.24f))
+                else -> BorderStroke(1.dp, ext.specularBorder)
+            }
+
+            Box(
                 modifier = Modifier
-                    .widthIn(max = 310.dp)
+                    .widthIn(max = 312.dp)
+                    .then(
+                        if (msg.out && !msg.deleted) Modifier.shadow(10.dp, shape, ambientColor = ext.cardGlow, spotColor = ext.cardGlow)
+                        else Modifier
+                    )
+                    .clip(shape)
+                    .background(bubbleBrush)
+                    .border(borderStroke, shape)
                     .combinedClickable(onClick = {}, onLongClick = onLongPress)
             ) {
-                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    // Sender name in groups
+                Column(modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp)) {
                     if (!msg.out && isGroupOrChannel && msg.who.isNotBlank()) {
                         Text(
                             text = msg.who,
                             style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.ExtraBold,
                             color = ext.accent,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    // Via bot tag
                     if (msg.via.isNotBlank()) {
-                        Text(
-                            text = "@${msg.via}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = subFg,
-                            fontStyle = FontStyle.Italic
-                        )
+                        Text("@${msg.via}", style = MaterialTheme.typography.labelSmall, color = subFg, fontStyle = FontStyle.Italic)
                     }
-                    // Deleted badge (anti-delete)
                     if (msg.deleted && showDeleted) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 3.dp)) {
                             Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = StatusDanger, modifier = Modifier.size(13.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(strings.deleted, fontSize = 11.sp, color = StatusDanger, fontWeight = FontWeight.Bold)
+                            Text(strings.deleted, fontSize = 11.sp, color = StatusDanger, fontWeight = FontWeight.ExtraBold)
                         }
                     }
-                    // Reply quote
                     if (msg.reply > 0 && !replySnippet.isNullOrBlank()) {
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (msg.out) Color.White.copy(alpha = 0.16f) else ext.accentSoft,
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (msg.out) Color.White.copy(alpha = 0.18f) else ext.accentSoft,
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                         ) {
-                            Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                            Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.width(3.dp).height(18.dp).background(if (msg.out) Color.White else ext.accent, RoundedCornerShape(2.dp)))
-                                Spacer(Modifier.width(6.dp))
+                                Spacer(Modifier.width(7.dp))
                                 Text(replySnippet, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = fg)
                             }
                         }
                     }
 
-                    // Media content
                     when (msg.media) {
                         "photo", "image" -> {
                             val imgUrl = api.mediaUrl(chatId, msg.id)
@@ -170,146 +175,143 @@ fun MessageBubbleCard(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 120.dp, max = 260.dp)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .heightIn(min = 128.dp, max = 270.dp)
+                                    .clip(RoundedCornerShape(15.dp))
                                     .clickable { onOpenImage(imgUrl) }
                             )
-                            Spacer(Modifier.height(4.dp))
+                            Spacer(Modifier.height(5.dp))
                         }
                         "video", "round", "gif" -> {
-                            val thumb = api.thumbUrl(chatId, msg.id)
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(180.dp)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .height(184.dp)
+                                    .clip(RoundedCornerShape(15.dp))
                                     .background(Color.Black.copy(alpha = 0.65f))
                                     .clickable {
-                                        runCatching {
-                                            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(api.mediaUrl(chatId, msg.id))))
-                                        }
+                                        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(api.mediaUrl(chatId, msg.id)))) }
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
                                 AsyncImage(
-                                    model = thumb,
+                                    model = api.thumbUrl(chatId, msg.id),
                                     contentDescription = msg.media,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
                                 )
-                                Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.55f), modifier = Modifier.size(48.dp)) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Default.PlayArrow, contentDescription = "Play", tint = Color.White, modifier = Modifier.size(28.dp))
-                                    }
+                                Box(
+                                    modifier = Modifier.size(52.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).border(1.5.dp, Color.White.copy(alpha = 0.6f), CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = "Play", tint = Color.White, modifier = Modifier.size(30.dp))
                                 }
                                 if (msg.dur > 0) {
                                     Surface(
-                                        color = Color.Black.copy(alpha = 0.6f),
-                                        shape = RoundedCornerShape(8.dp),
+                                        color = Color.Black.copy(alpha = 0.62f),
+                                        shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
                                     ) {
-                                        Text(formatDuration(msg.dur), color = Color.White, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                        Text(formatDuration(msg.dur), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
                                     }
                                 }
                             }
-                            Spacer(Modifier.height(4.dp))
+                            Spacer(Modifier.height(5.dp))
                         }
                         "audio" -> {
                             val track = MusicTrack(
-                                chat = chatId,
-                                msg = msg.id,
+                                chat = chatId, msg = msg.id,
                                 title = msg.title.ifBlank { msg.file.ifBlank { "Audio" } },
                                 artist = msg.artist.ifBlank { "Uchqun Music" },
                                 dur = msg.dur,
                             )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                            ) {
-                                Surface(
-                                    onClick = { onPlayAudio(track) },
-                                    shape = CircleShape,
-                                    color = if (msg.out) Color.White.copy(alpha = 0.25f) else ext.accent,
-                                    modifier = Modifier.size(44.dp)
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(46.dp)
+                                        .clip(CircleShape)
+                                        .background(if (msg.out) Brush.linearGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.14f))) else ext.accentGradient)
+                                        .clickable { onPlayAudio(track) },
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            if (isPlayingThis) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                            contentDescription = "Play audio",
-                                            tint = Color.White
-                                        )
-                                    }
+                                    Icon(if (isPlayingThis) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = "Play audio", tint = Color.White)
                                 }
                                 Spacer(Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(track.title, color = fg, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                                    Text(track.title, color = fg, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                                     Text("${track.artist} • ${formatDuration(track.dur)}", color = subFg, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                 }
                             }
                         }
                         "voice" -> {
-                            val track = MusicTrack(
-                                chat = chatId, msg = msg.id,
-                                title = "Voice", artist = formatDuration(msg.dur), dur = msg.dur
-                            )
+                            val track = MusicTrack(chat = chatId, msg = msg.id, title = "Voice", artist = formatDuration(msg.dur), dur = msg.dur)
+                            val seed = abs(msg.id)
                             Column {
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
-                                    Surface(
-                                        onClick = { onPlayAudio(track) },
-                                        shape = CircleShape,
-                                        color = if (msg.out) Color.White.copy(alpha = 0.25f) else ext.accent,
-                                        modifier = Modifier.size(40.dp)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(42.dp)
+                                            .clip(CircleShape)
+                                            .background(if (msg.out) Brush.linearGradient(listOf(Color.White.copy(alpha = 0.32f), Color.White.copy(alpha = 0.16f))) else ext.accentGradient)
+                                            .clickable { onPlayAudio(track) },
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                if (isPlayingThis) Icons.Default.Pause else Icons.Default.Mic,
-                                                contentDescription = "Voice", tint = Color.White, modifier = Modifier.size(20.dp)
+                                        Icon(if (isPlayingThis) Icons.Default.Pause else Icons.Default.Mic, contentDescription = "Voice", tint = Color.White, modifier = Modifier.size(20.dp))
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    // Waveform bars
+                                    Row(
+                                        modifier = Modifier.weight(1f).height(26.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(2.5.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        repeat(18) { i ->
+                                            val h = (6 + ((seed * 31 + i * 17) % 18)).dp
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(3.dp)
+                                                    .height(h)
+                                                    .clip(RoundedCornerShape(2.dp))
+                                                    .background(
+                                                        if (msg.out) Color.White.copy(alpha = if (isPlayingThis) 0.95f else 0.65f)
+                                                        else ext.accent.copy(alpha = if (isPlayingThis) 1f else 0.60f)
+                                                    )
                                             )
                                         }
                                     }
-                                    Spacer(Modifier.width(10.dp))
-                                    Box(
-                                        modifier = Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp))
-                                            .background(if (msg.out) Color.White.copy(alpha = 0.35f) else ext.accent.copy(alpha = 0.25f))
-                                    )
                                     Spacer(Modifier.width(8.dp))
-                                    Text(formatDuration(msg.dur), color = subFg, fontSize = 12.sp)
-                                    Spacer(Modifier.width(4.dp))
+                                    Text(formatDuration(msg.dur), color = subFg, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Spacer(Modifier.width(6.dp))
                                     Surface(
                                         onClick = onTranscribe,
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = if (msg.out) Color.White.copy(alpha = 0.2f) else ext.accentSoft,
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (msg.out) Color.White.copy(alpha = 0.22f) else ext.accentSoft,
                                         modifier = Modifier.minimumInteractiveComponentSize()
                                     ) {
-                                        Text("Aa", color = fg, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp))
+                                        Text("Aa", color = fg, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                                     }
                                 }
                                 if (!transcription.isNullOrBlank()) {
-                                    Text(transcription, color = fg, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                                    Text(transcription, color = fg, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 5.dp))
                                 }
                             }
                         }
                         "file" -> {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                                     .clickable { onDownloadFile(api.fileUrl(chatId, msg.id)) }
                                     .padding(vertical = 4.dp)
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (msg.out) Color.White.copy(alpha = 0.22f) else ext.accentSoft,
-                                    modifier = Modifier.size(40.dp)
+                                Box(
+                                    modifier = Modifier.size(42.dp).clip(RoundedCornerShape(12.dp))
+                                        .background(if (msg.out) Color.White.copy(alpha = 0.22f) else ext.accentSoft),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Default.InsertDriveFile, contentDescription = null, tint = if (msg.out) Color.White else ext.accent)
-                                    }
+                                    Icon(Icons.Default.InsertDriveFile, contentDescription = null, tint = if (msg.out) Color.White else ext.accent)
                                 }
                                 Spacer(Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(msg.file.ifBlank { strings.file }, color = fg, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(msg.file.ifBlank { strings.file }, color = fg, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     if (msg.size > 0) Text("${msg.size / 1024} KB", color = subFg, fontSize = 11.sp)
                                 }
                             }
@@ -317,10 +319,7 @@ fun MessageBubbleCard(
                         "geo", "web", "other" -> {
                             if (msg.info.isNotBlank()) {
                                 Text(
-                                    text = msg.info,
-                                    color = fg,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Medium,
+                                    text = msg.info, color = fg, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.clickable(enabled = msg.url.isNotBlank()) {
                                         runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(msg.url))) }
                                     }
@@ -329,7 +328,6 @@ fun MessageBubbleCard(
                         }
                     }
 
-                    // Body text
                     if (msg.text.isNotBlank()) {
                         Text(
                             text = msg.text,
@@ -339,31 +337,19 @@ fun MessageBubbleCard(
                         )
                     }
 
-                    // Inline Bot Buttons
                     if (msg.btns.isNotEmpty()) {
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(7.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             msg.btns.chunked(2).forEach { rowBtns ->
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
                                     rowBtns.forEach { btn ->
                                         Surface(
-                                            onClick = {
-                                                if (btn.url.isNotBlank()) {
-                                                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(btn.url))) }
-                                                }
-                                            },
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = if (msg.out) Color.White.copy(alpha = 0.2f) else ext.accentSoft,
+                                            onClick = { if (btn.url.isNotBlank()) runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(btn.url))) } },
+                                            shape = RoundedCornerShape(11.dp),
+                                            color = if (msg.out) Color.White.copy(alpha = 0.22f) else ext.accentSoft,
                                             modifier = Modifier.weight(1f)
                                         ) {
-                                            Text(
-                                                btn.text,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = fg,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)
-                                            )
+                                            Text(btn.text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = fg, modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp))
                                         }
                                     }
                                 }
@@ -371,7 +357,6 @@ fun MessageBubbleCard(
                         }
                     }
 
-                    // Footer: views, edited, time, read tick
                     Row(
                         modifier = Modifier.align(Alignment.End).padding(top = 3.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -393,41 +378,27 @@ fun MessageBubbleCard(
             }
         }
 
-        // Reaction Chips
         if (msg.reacts.isNotEmpty()) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.padding(top = 3.dp)
-            ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.padding(top = 3.dp)) {
                 msg.reacts.forEach { rc ->
                     Surface(
                         onClick = { onReactTap(rc.emoji) },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (rc.me) ext.accentSoft else ext.glassSurface,
-                        border = BorderStroke(1.dp, if (rc.me) ext.accent else ext.glassBorder),
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (rc.me) ext.accentSoft else ext.glassSurfaceElevated,
+                        border = if (rc.me) BorderStroke(1.dp, ext.accentGradient) else BorderStroke(1.dp, ext.specularBorder),
                         modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
-                        Text(
-                            text = "${rc.emoji} ${rc.count}",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
+                        Text("${rc.emoji} ${rc.count}", fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp))
                     }
                 }
             }
         }
 
-        // Channel Comments link
         if (msg.comments != null) {
-            TextButton(
-                onClick = onOpenComments,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                modifier = Modifier.height(34.dp)
-            ) {
+            TextButton(onClick = onOpenComments, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp), modifier = Modifier.height(34.dp)) {
                 Icon(Icons.Default.Forum, contentDescription = null, modifier = Modifier.size(14.dp), tint = ext.accent)
                 Spacer(Modifier.width(4.dp))
-                Text("${msg.comments} ${strings.comments}", fontSize = 12.sp, color = ext.accent)
+                Text("${msg.comments} ${strings.comments}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ext.accent)
             }
         }
     }

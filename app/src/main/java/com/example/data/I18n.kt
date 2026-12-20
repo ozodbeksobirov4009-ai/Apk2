@@ -574,9 +574,9 @@ object I18n {
                 else -> "Qaytadan tizimga kiring"
             }
             "NETWORK_ERROR" -> when (lang) {
-                "ru" -> "Ошибка сети. Проверьте подключение и адрес сервера."
-                "en" -> "Network error. Check connection and server URL."
-                else -> "Tarmoq xatosi. Internet va server manzilini tekshiring."
+                "ru" -> "Ошибка сети. Проверьте подключение к интернету."
+                "en" -> "Network error. Please check your internet connection."
+                else -> "Internet aloqasini tekshirib, qayta urinib ko‘ring."
             }
             "START_AGAIN" -> when (lang) {
                 "ru" -> "Сессия истекла, начните заново"

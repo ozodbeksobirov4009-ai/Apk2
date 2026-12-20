@@ -40,6 +40,10 @@ fun SettingsHomeContent(
     state: MainUiState,
     strings: I18n.Strings,
     api: UchqunApiClient,
+    autoReplyEnabled: Boolean,
+    autoReplyLogsCount: Int,
+    templatesCount: Int,
+    notesCount: Int,
     onOpenScreen: (AppScreen) -> Unit,
     onToggleGhost: () -> Unit,
     onLockApp: () -> Unit,
@@ -53,40 +57,54 @@ fun SettingsHomeContent(
     ) {
         Text(strings.settings, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
 
-        // Me card (blurrable via hideMine)
+        // Hero Me Card
         GlassCard(
-            cornerRadius = 24.dp,
+            cornerRadius = 26.dp,
             strong = true,
+            glow = true,
+            borderBrush = ext.accentGradient,
             onClick = { onOpenScreen(AppScreen.Profile("me", state.me.name, isSelf = true)) }
         ) {
-            Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(modifier = Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                 UchqunAvatar(
                     name = state.me.name.ifBlank { strings.appName },
                     photoUrl = api.photoUrl("me"),
-                    size = 62.dp
+                    size = 66.dp,
+                    ringBrush = ext.accentGradient
                 )
                 Spacer(Modifier.width(14.dp))
-                Column(
-                    modifier = Modifier.weight(1f).then(if (state.prefs.hideMine) Modifier.blur(6.dp) else Modifier)
-                ) {
+                Column(modifier = Modifier.weight(1f).then(if (state.prefs.hideMine) Modifier.blur(6.dp) else Modifier)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(state.me.name.ifBlank { "Account" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        if (state.me.premium) Icon(Icons.Default.Star, contentDescription = "Premium", tint = StatusPremium, modifier = Modifier.size(16.dp))
+                        Text(state.me.name.ifBlank { "Account" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+                        if (state.me.premium) Icon(Icons.Default.Star, contentDescription = "Premium", tint = StatusPremium, modifier = Modifier.size(18.dp))
                     }
-                    if (state.me.username.isNotBlank()) Text("@${state.me.username}", color = ext.accent, fontSize = 13.sp)
+                    if (state.me.username.isNotBlank()) Text("@${state.me.username}", color = ext.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     if (state.me.phone.isNotBlank()) Text("+${state.me.phone.trimStart('+')}", color = ext.subtleText, fontSize = 12.sp)
                 }
                 Icon(Icons.Default.Edit, contentDescription = strings.editProfile, tint = ext.accent)
             }
         }
 
-        // Main Settings Group
-        GlassCard(cornerRadius = 22.dp) {
-            SettingsRow(Icons.Default.Palette, ext.accent, strings.appearance) { onOpenScreen(AppScreen.Appearance) }
+        // Uchqun Exclusive Super Features
+        GlassCard(cornerRadius = 24.dp, strong = true) {
+            SettingsRow(
+                Icons.Default.SmartToy, StatusAutoReply,
+                "Avtojavob",
+                if (autoReplyEnabled) "Faol • $autoReplyLogsCount ta yuborilgan" else "O‘chiq • Qoidalarni sozlang"
+            ) { onOpenScreen(AppScreen.AutoReply) }
+            HorizontalDivider(color = ext.glassBorder)
+            SettingsRow(Icons.Default.Bolt, ext.accent, "Tez javob shablonlari", "$templatesCount ta shablon") { onOpenScreen(AppScreen.Templates) }
+            HorizontalDivider(color = ext.glassBorder)
+            SettingsRow(Icons.Default.AutoFixHigh, StatusPremium, "Uchqun Super Hub", "Shriftlar, taymer, kalkulyator, $notesCount eslatma") { onOpenScreen(AppScreen.SmartTools) }
             HorizontalDivider(color = ext.glassBorder)
             SettingsRow(Icons.Rounded.AutoAwesome, StatusGhost, strings.ghostOn, trailing = {
                 Switch(checked = state.ghostMode, onCheckedChange = { onToggleGhost() })
             }) { onToggleGhost() }
+        }
+
+        // Look & Media
+        GlassCard(cornerRadius = 24.dp) {
+            SettingsRow(Icons.Default.Palette, ext.accent, strings.appearance, "Mavzu, 6 urg‘u rangi, 4 shrift, naqshlar") { onOpenScreen(AppScreen.Appearance) }
             HorizontalDivider(color = ext.glassBorder)
             SettingsRow(Icons.Default.Tune, Color(0xFF8B5CF6), strings.extraSettings) { onOpenScreen(AppScreen.ExtraSettings) }
             HorizontalDivider(color = ext.glassBorder)
@@ -94,7 +112,7 @@ fun SettingsHomeContent(
         }
 
         // Privacy & Business
-        GlassCard(cornerRadius = 22.dp) {
+        GlassCard(cornerRadius = 24.dp) {
             SettingsRow(Icons.Default.Security, StatusOnline, strings.privacy) { onOpenScreen(AppScreen.Privacy) }
             HorizontalDivider(color = ext.glassBorder)
             SettingsRow(Icons.Default.Devices, Color(0xFF0284C7), strings.devices) { onOpenScreen(AppScreen.Devices) }
@@ -106,16 +124,15 @@ fun SettingsHomeContent(
             }
         }
 
-        // Owner Tools
         if (state.isAdmin) {
-            GlassCard(cornerRadius = 22.dp) {
+            GlassCard(cornerRadius = 24.dp) {
                 SettingsRow(Icons.Default.Campaign, Color(0xFFEA580C), strings.ownerAds) { onOpenScreen(AppScreen.OwnerAds) }
                 HorizontalDivider(color = ext.glassBorder)
                 SettingsRow(Icons.Default.Analytics, Color(0xFF0D9488), strings.ownerLogs) { onOpenScreen(AppScreen.OwnerLogins) }
             }
         }
 
-        GlassCard(cornerRadius = 22.dp) {
+        GlassCard(cornerRadius = 24.dp) {
             SettingsRow(Icons.Default.Info, ext.subtleText, strings.about) { onOpenScreen(AppScreen.About) }
         }
     }
@@ -134,12 +151,12 @@ private fun SettingsRow(
         modifier = Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Surface(shape = RoundedCornerShape(12.dp), color = tint.copy(alpha = 0.16f), modifier = Modifier.size(38.dp)) {
-            Box(contentAlignment = Alignment.Center) { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp)) }
+        Surface(shape = RoundedCornerShape(13.dp), color = tint.copy(alpha = 0.16f), modifier = Modifier.size(40.dp)) {
+            Box(contentAlignment = Alignment.Center) { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp)) }
         }
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
             if (!subtitle.isNullOrBlank()) Text(subtitle, style = MaterialTheme.typography.labelSmall, color = UchqunTheme.colors.subtleText)
         }
         if (trailing != null) trailing()
@@ -164,11 +181,10 @@ fun AppearanceScreen(
     Column(modifier = Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())) {
         Row(modifier = Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back) }
-            Text(strings.appearance, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(strings.appearance, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
         }
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            // Language
-            GlassCard(cornerRadius = 20.dp) {
+            GlassCard(cornerRadius = 22.dp) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text("Til / Language / Язык", fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(8.dp))
@@ -179,8 +195,7 @@ fun AppearanceScreen(
                     }
                 }
             }
-            // Theme mode
-            GlassCard(cornerRadius = 20.dp) {
+            GlassCard(cornerRadius = 22.dp) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text(strings.theme, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(8.dp))
@@ -191,8 +206,7 @@ fun AppearanceScreen(
                     }
                 }
             }
-            // Accent colors
-            GlassCard(cornerRadius = 20.dp) {
+            GlassCard(cornerRadius = 22.dp) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text(strings.accentColor, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(10.dp))
@@ -200,7 +214,8 @@ fun AppearanceScreen(
                         AccentOption.entries.forEach { opt ->
                             val sel = prefs.accent == opt.key
                             Box(
-                                modifier = Modifier.size(40.dp).clip(CircleShape).background(opt.color)
+                                modifier = Modifier.size(42.dp).clip(CircleShape)
+                                    .background(Brush.linearGradient(listOf(opt.color, opt.secondary)))
                                     .border(if (sel) 3.dp else 0.dp, MaterialTheme.colorScheme.onBackground, CircleShape)
                                     .clickable { onAccentChange(opt.key) }
                                     .testTag("accent_${opt.key}")
@@ -209,8 +224,7 @@ fun AppearanceScreen(
                     }
                 }
             }
-            // Fonts
-            GlassCard(cornerRadius = 20.dp) {
+            GlassCard(cornerRadius = 22.dp) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text(strings.fontLabel, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(8.dp))
@@ -221,19 +235,14 @@ fun AppearanceScreen(
                     }
                     Spacer(Modifier.height(12.dp))
                     Text("${strings.fontSizeLabel}: ${prefs.fontSizeSp.toInt()}sp", style = MaterialTheme.typography.labelLarge)
-                    Slider(
-                        value = prefs.fontSizeSp,
-                        onValueChange = onFontSizeChange,
-                        valueRange = 13.5f..20f
-                    )
+                    Slider(value = prefs.fontSizeSp, onValueChange = onFontSizeChange, valueRange = 13.5f..20f)
                 }
             }
-            // Wallpapers
-            GlassCard(cornerRadius = 20.dp) {
+            GlassCard(cornerRadius = 22.dp) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text(strings.wallpaper, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(8.dp))
-                    val wps = listOf("aurora" to "Aurora", "day" to "Day Silk", "plain" to "Plain", "suzani" to "Suzani", "atlas" to "Atlas", "islimi" to "Islimi", "doppi" to "Doppi")
+                    val wps = listOf("aurora" to "Aurora", "day" to "Day Silk", "plain" to "Obsidian", "suzani" to "Suzani", "atlas" to "Atlas", "islimi" to "Islimi", "doppi" to "Doppi")
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         wps.forEach { (k, label) ->
                             FilterChip(selected = prefs.wallpaper == k, onClick = { onWallpaperChange(k) }, label = { Text(label) })
@@ -247,14 +256,13 @@ fun AppearanceScreen(
                     }
                 }
             }
-            // Live bubble preview
-            GlassCard(cornerRadius = 20.dp) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Surface(shape = RoundedCornerShape(16.dp), color = ext.bubbleIn) {
-                        Text("Salom! Uchqun APK juda zo‘r chiqdi ✨", color = ext.bubbleInContent, modifier = Modifier.padding(10.dp), style = MaterialTheme.typography.bodyLarge)
+            GlassCard(cornerRadius = 22.dp, glow = true) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(modifier = Modifier.clip(RoundedCornerShape(18.dp)).background(ext.bubbleIn).padding(12.dp)) {
+                        Text("Salom! Yangi Uchqun dizayni juda zo‘r chiqdi ✨", color = ext.bubbleInContent, style = MaterialTheme.typography.bodyLarge)
                     }
-                    Surface(shape = RoundedCornerShape(16.dp), color = ext.bubbleOut, modifier = Modifier.align(Alignment.End)) {
-                        Text("Ha, haqiqiy liquid-glass dizayn! ⚡", color = ext.bubbleOutContent, modifier = Modifier.padding(10.dp), style = MaterialTheme.typography.bodyLarge)
+                    Box(modifier = Modifier.align(Alignment.End).clip(RoundedCornerShape(18.dp)).background(ext.bubbleOutGradient).padding(12.dp)) {
+                        Text("Ha, haqiqiy premium obsidian-glass! ⚡", color = Color.White, style = MaterialTheme.typography.bodyLarge)
                     }
                 }
             }
@@ -279,7 +287,7 @@ fun ExtraSettingsScreen(
     Column(modifier = Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())) {
         Row(modifier = Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back) }
-            Text(strings.extraSettings, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(strings.extraSettings, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
         }
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             GlassCard(cornerRadius = 22.dp) {
@@ -313,9 +321,7 @@ fun ExtraSettingsScreen(
                     if (prefs.pinHash.isEmpty()) onRequestSetPin() else onRemovePin()
                 }
                 HorizontalDivider(color = ext.glassBorder)
-                SettingsRow(Icons.Default.VisibilityOff, StatusGhost, strings.hiddenPassword) {
-                    hiddenPassDialog = true
-                }
+                SettingsRow(Icons.Default.VisibilityOff, StatusGhost, strings.hiddenPassword) { hiddenPassDialog = true }
             }
         }
     }
@@ -325,20 +331,12 @@ fun ExtraSettingsScreen(
             onDismissRequest = { hiddenPassDialog = false },
             title = { Text(strings.hiddenPassword) },
             text = {
-                OutlinedTextField(
-                    value = passInput, onValueChange = { passInput = it },
-                    placeholder = { Text(strings.passwordHint) }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                OutlinedTextField(value = passInput, onValueChange = { passInput = it }, placeholder = { Text(strings.passwordHint) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             },
             confirmButton = {
-                TextButton(onClick = { onSetHiddenPass(passInput.ifBlank { null }); passInput = ""; hiddenPassDialog = false }) {
-                    Text(strings.save)
-                }
+                TextButton(onClick = { onSetHiddenPass(passInput.ifBlank { null }); passInput = ""; hiddenPassDialog = false }) { Text(strings.save) }
             },
-            dismissButton = {
-                TextButton(onClick = { hiddenPassDialog = false }) { Text(strings.cancel) }
-            }
+            dismissButton = { TextButton(onClick = { hiddenPassDialog = false }) { Text(strings.cancel) } }
         )
     }
 }
@@ -346,7 +344,6 @@ fun ExtraSettingsScreen(
 @Composable
 fun AboutScreen(
     strings: I18n.Strings,
-    serverUrl: String,
     onBack: () -> Unit,
     onLogout: () -> Unit,
 ) {
@@ -354,37 +351,35 @@ fun AboutScreen(
     Column(modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back) }
-            Text(strings.about, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(strings.about, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
         }
         Spacer(Modifier.height(36.dp))
         Box(
-            modifier = Modifier.size(86.dp).clip(RoundedCornerShape(26.dp))
-                .background(Brush.linearGradient(listOf(ext.accent, Color(0xFF06B6D4)))),
+            modifier = Modifier.size(92.dp).clip(RoundedCornerShape(28.dp)).background(ext.accentGradient),
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Rounded.Bolt, contentDescription = null, tint = Color.White, modifier = Modifier.size(48.dp))
+            Icon(Icons.Rounded.Bolt, contentDescription = null, tint = Color.White, modifier = Modifier.size(52.dp))
         }
         Spacer(Modifier.height(14.dp))
-        Text("Uchqun", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold)
-        Text("v1.5.9 • Native Android APK", color = ext.accent, fontWeight = FontWeight.SemiBold)
+        Text("Uchqun", style = MaterialTheme.typography.displayLarge, fontWeight = FontWeight.ExtraBold)
+        Text("v2.0 • Next-Gen Android", color = ext.accent, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(18.dp))
-        GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Muallif: @nodirbekofficcial", fontWeight = FontWeight.SemiBold)
-                Text("Server: $serverUrl", style = MaterialTheme.typography.bodySmall, color = ext.subtleText)
-                Text("Tezkor, xavfsiz, liquid-glass dizaynli MTProto Telegram mijoz.", style = MaterialTheme.typography.bodySmall, color = ext.subtleText)
+        GlassCard(cornerRadius = 22.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Muallif: @nodirbekofficcial", fontWeight = FontWeight.Bold)
+                Text("Tezkor, nafis obsidian-glass dizaynli Telegram mijoz. Avtojavob, shablonlar, shrift generatori, fokus taymer, musiqa pleyeri va Sharpa rejimi bilan.", style = MaterialTheme.typography.bodySmall, color = ext.subtleText)
             }
         }
         Spacer(Modifier.weight(1f))
         Button(
             onClick = onLogout,
             colors = ButtonDefaults.buttonColors(containerColor = StatusDanger),
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("logout_btn")
+            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier.fillMaxWidth().height(52.dp).testTag("logout_btn")
         ) {
             Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
             Spacer(Modifier.width(8.dp))
-            Text(strings.logout, fontWeight = FontWeight.Bold)
+            Text(strings.logout, fontWeight = FontWeight.ExtraBold)
         }
     }
 }

@@ -82,6 +82,7 @@ class UchqunViewModel(application: Application) : AndroidViewModel(application) 
     val db = UchqunDatabase.get(appCtx)
     val player = AudioPlayerManager(appCtx, cookieJar) { _ui.value.prefs.serverUrl }
     val recorder = VoiceRecorderManager(appCtx)
+    val productivity = ProductivityStore(appCtx)
 
     private val _ui = MutableStateFlow(MainUiState())
     val ui: StateFlow<MainUiState> = _ui.asStateFlow()
@@ -364,8 +365,32 @@ class UchqunViewModel(application: Application) : AndroidViewModel(application) 
                             }
                         }
                     },
-                    onIncoming = { _, _ ->
-                        viewModelScope.launch { refreshDialogs(silent = true) }
+                    onIncoming = { chatId, incomingText ->
+                        viewModelScope.launch {
+                            refreshDialogs(silent = true)
+                            // Smart Auto-Reply Engine
+                            if (chatId.isNotBlank() && chatId != "me") {
+                                val dialog = _ui.value.dialogs.find { it.id == chatId }
+                                val kind = dialog?.kind ?: "user"
+                                val reply = productivity.matchReply(chatId, kind, incomingText)
+                                if (reply != null) {
+                                    delay(900L) // Natural slight delay before sending
+                                    runCatching { api.sendMessage(chatId, reply) }
+                                        .onSuccess {
+                                            productivity.recordAutoReplyLog(
+                                                chatId = chatId,
+                                                chatName = dialog?.name ?: "Foydalanuvchi",
+                                                incoming = incomingText,
+                                                replySent = reply
+                                            )
+                                            val active = _ui.value.screen
+                                            if (active is AppScreen.Chat && active.dialog.id == chatId) {
+                                                refreshActiveMessages(chatId, silent = true)
+                                            }
+                                        }
+                                }
+                            }
+                        }
                     },
                     isCancelled = { !isActive }
                 )

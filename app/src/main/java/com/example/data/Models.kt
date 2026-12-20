@@ -29,6 +29,9 @@ sealed interface AppScreen {
     data object Websites : AppScreen
     data object OwnerAds : AppScreen
     data object OwnerLogins : AppScreen
+    data object AutoReply : AppScreen
+    data object Templates : AppScreen
+    data object SmartTools : AppScreen
     data object About : AppScreen
 }
 

@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -29,20 +30,19 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -59,7 +59,6 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
-import kotlin.math.sqrt
 
 @Composable
 fun AuroraBackground(
@@ -74,7 +73,7 @@ fun AuroraBackground(
     val drift by infinite.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(14000, easing = LinearEasing), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(13000, easing = LinearEasing), RepeatMode.Reverse),
         label = "drift"
     )
 
@@ -90,52 +89,79 @@ fun AuroraBackground(
                     )
                 }
             }
-            "aurora" -> Image(
-                painter = painterResource(
-                    if (ext.isDark) R.drawable.img_wallpaper_aurora_1797702077322
-                    else R.drawable.img_wallpaper_day_1797702092011
-                ),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-                alpha = if (ext.isDark) 0.72f else 0.65f,
-            )
+            "aurora" -> {
+                Image(
+                    painter = painterResource(
+                        if (ext.isDark) R.drawable.img_wallpaper_aurora_1797702077322
+                        else R.drawable.img_wallpaper_day_1797702092011
+                    ),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                    alpha = if (ext.isDark) 0.58f else 0.72f,
+                )
+            }
             "day" -> Image(
                 painter = painterResource(R.drawable.img_wallpaper_day_1797702092011),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
-                alpha = if (ext.isDark) 0.25f else 0.85f,
+                alpha = if (ext.isDark) 0.25f else 0.90f,
             )
             "suzani", "atlas", "islimi", "doppi" -> {
-                UzbekPatternCanvas(pattern = wallpaper, isDark = ext.isDark, accent = ext.accent)
+                UzbekPatternCanvas(pattern = wallpaper, isDark = ext.isDark, accent = ext.accent, secondary = ext.accentSecondary)
             }
             else -> {
-                // Plain theme gradient
                 Box(
                     modifier = Modifier.fillMaxSize().background(
                         Brush.verticalGradient(
-                            if (ext.isDark) listOf(Color(0xFF0A1222), Color(0xFF070C17))
-                            else listOf(Color(0xFFF3F7FD), Color(0xFFE7EEF8))
+                            if (ext.isDark) listOf(Color(0xFF0A1024), Color(0xFF040711))
+                            else listOf(Color(0xFFF4F7FD), Color(0xFFE6EDF9))
                         )
                     )
                 )
             }
         }
 
-        // Subtle animated glowing orbs (disabled in calmMode)
-        if (!calmMode && (wallpaper == "aurora" || wallpaper == "plain")) {
+        // Rich multi-orb ambient mesh lighting for luxury depth
+        if (!calmMode) {
             val t = drift
             Canvas(modifier = Modifier.fillMaxSize()) {
                 drawCircle(
-                    color = ext.accent.copy(alpha = if (ext.isDark) 0.14f else 0.08f),
-                    radius = size.minDimension * 0.55f,
-                    center = Offset(size.width * (0.18f + t * 0.15f), size.height * (0.14f + t * 0.08f))
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            ext.accent.copy(alpha = if (ext.isDark) 0.30f else 0.16f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * (0.14f + t * 0.20f), size.height * (0.10f + t * 0.08f)),
+                        radius = size.minDimension * 0.72f
+                    ),
+                    radius = size.minDimension * 0.72f,
+                    center = Offset(size.width * (0.14f + t * 0.20f), size.height * (0.10f + t * 0.08f))
                 )
                 drawCircle(
-                    color = Color(0xFF06B6D4).copy(alpha = if (ext.isDark) 0.10f else 0.06f),
-                    radius = size.minDimension * 0.45f,
-                    center = Offset(size.width * (0.85f - t * 0.12f), size.height * (0.78f - t * 0.10f))
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            ext.accentSecondary.copy(alpha = if (ext.isDark) 0.22f else 0.13f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * (0.88f - t * 0.18f), size.height * (0.36f + t * 0.14f)),
+                        radius = size.minDimension * 0.60f
+                    ),
+                    radius = size.minDimension * 0.60f,
+                    center = Offset(size.width * (0.88f - t * 0.18f), size.height * (0.36f + t * 0.14f))
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFF9333EA).copy(alpha = if (ext.isDark) 0.20f else 0.10f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * (0.32f + t * 0.24f), size.height * (0.88f - t * 0.10f)),
+                        radius = size.minDimension * 0.65f
+                    ),
+                    radius = size.minDimension * 0.65f,
+                    center = Offset(size.width * (0.32f + t * 0.24f), size.height * (0.88f - t * 0.10f))
                 )
             }
         }
@@ -146,27 +172,22 @@ fun AuroraBackground(
 }
 
 @Composable
-private fun UzbekPatternCanvas(pattern: String, isDark: Boolean, accent: Color) {
-    val lineColor = if (isDark) accent.copy(alpha = 0.22f) else accent.copy(alpha = 0.14f)
-    val altColor = if (isDark) Color(0xFF22D3EE).copy(alpha = 0.13f) else Color(0xFF0284C7).copy(alpha = 0.09f)
+private fun UzbekPatternCanvas(pattern: String, isDark: Boolean, accent: Color, secondary: Color) {
+    val lineColor = if (isDark) accent.copy(alpha = 0.28f) else accent.copy(alpha = 0.16f)
+    val altColor = if (isDark) secondary.copy(alpha = 0.18f) else secondary.copy(alpha = 0.11f)
     Canvas(modifier = Modifier.fillMaxSize()) {
-        val step = 110f
+        val step = 112f
         when (pattern) {
             "atlas" -> {
-                var y = 0f
-                var row = 0
+                var y = 0f; var row = 0
                 while (y < size.height + step) {
-                    val path = Path()
-                    var x = 0f
-                    path.moveTo(0f, y)
+                    val path = Path(); var x = 0f; path.moveTo(0f, y)
                     while (x <= size.width + step) {
-                        val peak = if (((x / step).toInt() + row) % 2 == 0) -28f else 28f
-                        path.lineTo(x, y + peak)
-                        x += step / 2f
+                        val peak = if (((x / step).toInt() + row) % 2 == 0) -30f else 30f
+                        path.lineTo(x, y + peak); x += step / 2f
                     }
-                    drawPath(path, color = if (row % 2 == 0) lineColor else altColor, style = Stroke(width = 3f))
-                    y += step * 0.65f
-                    row++
+                    drawPath(path, color = if (row % 2 == 0) lineColor else altColor, style = Stroke(width = 3.2f))
+                    y += step * 0.64f; row++
                 }
             }
             "suzani" -> {
@@ -174,10 +195,10 @@ private fun UzbekPatternCanvas(pattern: String, isDark: Boolean, accent: Color) 
                 while (y < size.height + step) {
                     var x = step / 2
                     while (x < size.width + step) {
-                        drawCircle(lineColor, radius = 34f, center = Offset(x, y), style = Stroke(width = 2.5f))
+                        drawCircle(lineColor, radius = 36f, center = Offset(x, y), style = Stroke(width = 2.6f))
                         for (k in 0 until 8) {
                             val a = (k * PI / 4.0).toFloat()
-                            drawCircle(altColor, radius = 9f, center = Offset(x + cos(a) * 20f, y + sin(a) * 20f))
+                            drawCircle(altColor, radius = 9f, center = Offset(x + cos(a) * 21f, y + sin(a) * 21f))
                         }
                         x += step * 1.4f
                     }
@@ -190,30 +211,24 @@ private fun UzbekPatternCanvas(pattern: String, isDark: Boolean, accent: Color) 
                     var x = 0f
                     while (x < size.width + step) {
                         val p = Path().apply {
-                            moveTo(x, y - 34f)
-                            lineTo(x + 26f, y)
-                            lineTo(x, y + 34f)
-                            lineTo(x - 26f, y)
-                            close()
+                            moveTo(x, y - 34f); lineTo(x + 26f, y); lineTo(x, y + 34f); lineTo(x - 26f, y); close()
                         }
-                        drawPath(p, color = lineColor, style = Stroke(width = 2f))
+                        drawPath(p, color = lineColor, style = Stroke(width = 2.2f))
                         drawCircle(altColor, radius = 7f, center = Offset(x, y))
                         x += step
                     }
                     y += step
                 }
             }
-            else -> { // islimi
+            else -> {
                 var y = step / 2
                 while (y < size.height + step) {
-                    var x = 0f
-                    val p = Path()
-                    p.moveTo(x, y)
+                    var x = 0f; val p = Path(); p.moveTo(x, y)
                     while (x < size.width + step) {
                         p.cubicTo(x + step * 0.25f, y - 40f, x + step * 0.75f, y + 40f, x + step, y)
                         x += step
                     }
-                    drawPath(p, color = lineColor, style = Stroke(width = 2.5f, cap = StrokeCap.Round))
+                    drawPath(p, color = lineColor, style = Stroke(width = 2.6f, cap = StrokeCap.Round))
                     y += step * 0.9f
                 }
             }
@@ -224,8 +239,10 @@ private fun UzbekPatternCanvas(pattern: String, isDark: Boolean, accent: Color) 
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 22.dp,
+    cornerRadius: Dp = 24.dp,
     strong: Boolean = false,
+    glow: Boolean = false,
+    borderBrush: Brush? = null,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -233,15 +250,59 @@ fun GlassCard(
     val shape = RoundedCornerShape(cornerRadius)
     Surface(
         modifier = modifier
+            .then(if (glow) Modifier.shadow(16.dp, shape, ambientColor = ext.cardGlow, spotColor = ext.cardGlow) else Modifier)
             .clip(shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         shape = shape,
         color = if (strong) ext.glassSurfaceStrong else ext.glassSurface,
-        border = BorderStroke(1.dp, ext.glassBorder),
+        border = BorderStroke(if (glow) 1.2.dp else 1.dp, borderBrush ?: ext.specularBorder),
         tonalElevation = 0.dp,
-        shadowElevation = if (ext.isDark) 0.dp else 4.dp,
+        shadowElevation = if (ext.isDark) 0.dp else 6.dp,
     ) {
         Column(content = content)
+    }
+}
+
+@Composable
+fun GlowingStatusPill(
+    label: String,
+    icon: ImageVector,
+    color: Color,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val infinite = rememberInfiniteTransition(label = "pulse")
+    val pulse by infinite.animateFloat(
+        initialValue = 0.65f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "pulseAlpha"
+    )
+    val bg = if (active) color.copy(alpha = 0.18f) else UchqunTheme.colors.glassSurface
+    val border = if (active) color.copy(alpha = 0.55f * pulse) else UchqunTheme.colors.glassBorder
+    val fg = if (active) color else UchqunTheme.colors.subtleText
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = bg,
+        border = BorderStroke(1.dp, border),
+        modifier = modifier.heightIn(min = 34.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            if (active) {
+                Box(
+                    modifier = Modifier.size(7.dp).clip(CircleShape)
+                        .background(color.copy(alpha = pulse))
+                )
+            }
+            Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(14.dp))
+            Text(label, color = fg, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
     }
 }
 
@@ -252,6 +313,8 @@ fun UchqunAvatar(
     size: Dp = 48.dp,
     modifier: Modifier = Modifier,
     badgeColor: Color? = null,
+    badgeIcon: ImageVector? = null,
+    ringBrush: Brush? = null,
     isSaved: Boolean = false,
 ) {
     val paletteIdx = abs(name.hashCode()) % AvatarPalettes.size
@@ -266,6 +329,7 @@ fun UchqunAvatar(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .then(if (ringBrush != null) Modifier.border(2.2.dp, ringBrush, CircleShape).padding(2.5.dp) else Modifier)
                 .clip(CircleShape)
                 .background(Brush.linearGradient(colors)),
             contentAlignment = Alignment.Center,
@@ -275,14 +339,14 @@ fun UchqunAvatar(
                     imageVector = Icons.Rounded.Bolt,
                     contentDescription = name,
                     tint = Color.White,
-                    modifier = Modifier.size(size * 0.52f)
+                    modifier = Modifier.size(size * 0.54f)
                 )
             } else {
                 Text(
                     text = initials,
                     color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = (size.value * 0.36f).sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = (size.value * 0.35f).sp,
                 )
             }
             if (!isSaved && !photoUrl.isNullOrBlank() && !imgFailed) {
@@ -302,13 +366,18 @@ fun UchqunAvatar(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .size((size.value * 0.28f).dp.coerceAtLeast(10.dp))
+                    .size((size.value * 0.34f).dp.coerceIn(14.dp, 20.dp))
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surface)
-                    .padding(2.dp)
+                    .padding(1.5.dp)
                     .clip(CircleShape)
-                    .background(badgeColor)
-            )
+                    .background(badgeColor),
+                contentAlignment = Alignment.Center
+            ) {
+                if (badgeIcon != null) {
+                    Icon(badgeIcon, contentDescription = null, tint = Color.White, modifier = Modifier.size(9.dp))
+                }
+            }
         }
     }
 }
@@ -366,7 +435,7 @@ fun PinLockOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (ext.isDark) Color(0xF5070D19) else Color(0xF5EEF3FA))
+            .background(if (ext.isDark) Color(0xF5040711) else Color(0xF5EBF0FA))
             .clickable(enabled = true) {},
         contentAlignment = Alignment.Center,
     ) {
@@ -377,22 +446,14 @@ fun PinLockOverlay(
                 .padding(horizontal = 24.dp)
                 .offset(x = shake.value.dp)
         ) {
-            Surface(
-                shape = CircleShape,
-                color = ext.accentSoft,
-                modifier = Modifier.size(68.dp)
+            Box(
+                modifier = Modifier.size(78.dp).clip(RoundedCornerShape(24.dp)).background(ext.accentGradient),
+                contentAlignment = Alignment.Center
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.Lock,
-                        contentDescription = null,
-                        tint = ext.accent,
-                        modifier = Modifier.size(32.dp)
-                    )
-                }
+                Icon(Icons.Default.Lock, contentDescription = null, tint = Color.White, modifier = Modifier.size(36.dp))
             }
-            Spacer(Modifier.height(18.dp))
-            Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(20.dp))
+            Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
             Spacer(Modifier.height(6.dp))
             Text(
                 text = if (isError) wrongMessage else "• • • •",
@@ -400,8 +461,8 @@ fun PinLockOverlay(
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center
             )
-            Spacer(Modifier.height(22.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            Spacer(Modifier.height(24.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 repeat(4) { i ->
                     val filled = i < digits.length
                     val dotColor by animateColorAsState(
@@ -426,22 +487,22 @@ fun PinLockOverlay(
                 ) {
                     row.forEach { key ->
                         when (key) {
-                            "" -> Spacer(Modifier.size(72.dp))
+                            "" -> Spacer(Modifier.size(74.dp))
                             "del" -> IconButton(
                                 onClick = { if (digits.isNotEmpty()) digits = digits.dropLast(1) },
-                                modifier = Modifier.size(72.dp).testTag("pin_backspace")
+                                modifier = Modifier.size(74.dp).testTag("pin_backspace")
                             ) {
                                 Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = "Backspace")
                             }
                             else -> Surface(
                                 onClick = { pressDigit(key) },
                                 shape = CircleShape,
-                                color = ext.glassSurface,
-                                border = BorderStroke(1.dp, ext.glassBorder),
-                                modifier = Modifier.size(72.dp).testTag("pin_key_$key")
+                                color = ext.glassSurfaceElevated,
+                                border = BorderStroke(1.dp, ext.specularBorder),
+                                modifier = Modifier.size(74.dp).testTag("pin_key_$key")
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Text(key, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(key, fontSize = 26.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
