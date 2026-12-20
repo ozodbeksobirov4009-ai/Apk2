@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -36,6 +37,8 @@ import androidx.compose.ui.unit.sp
 import com.example.data.I18n
 import com.example.ui.LoginStep
 import com.example.ui.MainUiState
+import com.example.ui.components.GlassCard
+import com.example.ui.components.GlassSurface
 import com.example.ui.theme.StatusDanger
 import com.example.ui.theme.UchqunTheme
 
@@ -59,7 +62,7 @@ fun LoginScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(Color.Transparent)
             .safeDrawingPadding()
             .imePadding()
             .verticalScroll(rememberScrollState())
@@ -102,19 +105,20 @@ fun LoginScreen(
 
         Spacer(Modifier.height(52.dp))
 
-        // Clean messenger emblem
+        // Luminous glossy messenger emblem
         Box(
             modifier = Modifier
-                .size(78.dp)
+                .size(84.dp)
                 .clip(CircleShape)
-                .background(ext.accent),
+                .background(ext.accentGradient)
+                .border(1.5.dp, Color.White.copy(alpha = 0.45f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Default.ChatBubble,
                 contentDescription = strings.appName,
                 tint = Color.White,
-                modifier = Modifier.size(38.dp)
+                modifier = Modifier.size(40.dp)
             )
         }
 
@@ -132,15 +136,15 @@ fun LoginScreen(
             textAlign = TextAlign.Center
         )
 
-        Spacer(Modifier.height(34.dp))
+        Spacer(Modifier.height(32.dp))
 
-        Surface(
+        GlassCard(
+            cornerRadius = 28.dp,
+            strong = true,
+            glow = true,
             modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
-            Column(modifier = Modifier.padding(22.dp)) {
+            Column(modifier = Modifier.padding(24.dp)) {
                 AnimatedContent(targetState = state.loginStep, label = "loginStep") { step ->
                     Column(modifier = Modifier.fillMaxWidth()) {
                         when (step) {

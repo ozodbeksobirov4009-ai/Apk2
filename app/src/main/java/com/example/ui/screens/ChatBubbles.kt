@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -17,6 +18,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -131,15 +134,17 @@ fun DateSeparatorPill(label: String) {
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = if (ext.isDark) Color(0xBF1E2530) else Color(0xBFFFFFFF),
+            shape = RoundedCornerShape(14.dp),
+            color = ext.glassSurfaceStrong.copy(alpha = if (ext.isDark) 0.72f else 0.78f),
+            border = BorderStroke(0.7.dp, ext.specularBorder),
+            shadowElevation = 2.dp
         ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 color = ext.subtleText,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp)
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 13.dp, vertical = 4.5.dp)
             )
         }
     }
@@ -177,15 +182,16 @@ fun MessageBubbleCard(
     if (msg.media == "service") {
         Box(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = if (ext.isDark) Color(0xBF1E2530) else Color(0xBFFFFFFF),
+                shape = RoundedCornerShape(14.dp),
+                color = ext.glassSurfaceStrong.copy(alpha = if (ext.isDark) 0.72f else 0.78f),
+                border = BorderStroke(0.7.dp, ext.specularBorder),
             ) {
                 Text(
                     text = msg.info.ifBlank { msg.text },
                     style = MaterialTheme.typography.labelSmall,
                     color = ext.subtleText,
                     fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 4.5.dp)
                 )
             }
         }
@@ -292,25 +298,32 @@ fun MessageBubbleCard(
                 }
             }
         } else {
-            val bubbleBg = when {
-                msg.deleted -> StatusDanger.copy(alpha = 0.14f)
-                msg.out -> ext.bubbleOut
-                else -> ext.bubbleIn
+            val bubbleBrush = when {
+                msg.deleted -> Brush.verticalGradient(listOf(StatusDanger.copy(alpha = 0.22f), StatusDanger.copy(alpha = 0.14f)))
+                msg.out -> ext.bubbleOutGradient
+                else -> Brush.verticalGradient(
+                    listOf(
+                        ext.bubbleIn.copy(alpha = if (ext.isDark) 0.78f else 0.86f),
+                        ext.bubbleIn.copy(alpha = if (ext.isDark) 0.62f else 0.74f),
+                    )
+                )
             }
-            val border = when {
-                msg.deleted -> BorderStroke(0.8.dp, StatusDanger.copy(alpha = 0.45f))
-                !msg.out && !ext.isDark -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
-                else -> null
+            val borderBrush = when {
+                msg.deleted -> Brush.verticalGradient(listOf(StatusDanger.copy(alpha = 0.55f), StatusDanger.copy(alpha = 0.25f)))
+                msg.out -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.10f)))
+                else -> ext.specularBorder
             }
+            val shadowTint = if (ext.isDark) Color.Black.copy(alpha = 0.28f) else Color(0x181E3A5F)
 
-            Surface(
-                shape = shape,
-                color = bubbleBg,
-                border = border,
-                shadowElevation = if (!ext.isDark && !msg.out) 0.5.dp else 0.dp,
-                modifier = Modifier.combinedClickable(onClick = {}, onLongClick = onLongPress)
+            Box(
+                modifier = Modifier
+                    .shadow(elevation = 4.dp, shape = shape, ambientColor = shadowTint, spotColor = shadowTint)
+                    .clip(shape)
+                    .background(bubbleBrush)
+                    .border(BorderStroke(0.8.dp, borderBrush), shape)
+                    .combinedClickable(onClick = {}, onLongClick = onLongPress)
             ) {
-                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.5.dp)) {
                     if (!msg.out && isGroupOrChannel && showSenderName && msg.who.isNotBlank()) {
                         Text(
                             text = msg.who,
@@ -634,15 +647,15 @@ fun MessageBubbleCard(
                 msg.reacts.forEach { rc ->
                     Surface(
                         onClick = { onReactTap(rc.emoji) },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (rc.me) ext.accentSoft else MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (rc.me) ext.accentSoft else ext.glassSurfaceStrong.copy(alpha = if (ext.isDark) 0.68f else 0.80f),
                         border = BorderStroke(
                             0.8.dp,
-                            if (rc.me) ext.accent else MaterialTheme.colorScheme.outlineVariant
+                            if (rc.me) ext.accent.copy(alpha = 0.7f) else ext.glassBorderTop
                         ),
                         modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
-                        Text("${rc.emoji} ${rc.count}", fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                        Text("${rc.emoji} ${rc.count}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp))
                     }
                 }
             }

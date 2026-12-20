@@ -15,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -42,7 +43,7 @@ fun TemplatesScreen(
     val ctx = LocalContext.current
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
                 title = { Text("Tez javoblar", fontWeight = FontWeight.Bold) },
@@ -51,7 +52,7 @@ fun TemplatesScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = UchqunTheme.colors.glassSurfaceStrong),
             )
         },
         floatingActionButton = {
@@ -80,7 +81,7 @@ fun TemplatesScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surface)
+                            .background(UchqunTheme.colors.glassSurfaceStrong)
                             .clickable {
                                 clipboard.setText(AnnotatedString(tpl.text))
                                 Toast.makeText(ctx, "Nusxalandi", Toast.LENGTH_SHORT).show()

@@ -12,9 +12,19 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -116,9 +126,36 @@ class MainActivity : ComponentActivity() {
                 AuroraBackground(
                     wallpaper = state.prefs.wallpaper,
                     customWallpaperUri = state.prefs.customWallpaperUri,
-                    calmMode = state.prefs.calmMode,
+                    calmMode = false,
                 ) {
-                    when (val sc = state.screen) {
+                    AnimatedContent(
+                        targetState = state.screen,
+                        transitionSpec = {
+                            val forward = targetState !is AppScreen.Main && targetState !is AppScreen.Login
+                            val enter = if (forward) {
+                                slideInHorizontally(tween(280)) { it / 5 } + fadeIn(tween(220)) + scaleIn(tween(280), initialScale = 0.97f)
+                            } else {
+                                slideInHorizontally(tween(260)) { -it / 6 } + fadeIn(tween(220)) + scaleIn(tween(260), initialScale = 0.98f)
+                            }
+                            val exit = if (forward) {
+                                slideOutHorizontally(tween(260)) { -it / 6 } + fadeOut(tween(180)) + scaleOut(tween(260), targetScale = 0.97f)
+                            } else {
+                                slideOutHorizontally(tween(260)) { it / 5 } + fadeOut(tween(180)) + scaleOut(tween(260), targetScale = 0.97f)
+                            }
+                            enter togetherWith exit
+                        },
+                        contentKey = { screen ->
+                            when (screen) {
+                                is AppScreen.Chat -> "chat_${screen.dialog.id}"
+                                is AppScreen.Profile -> "profile_${screen.chatId}"
+                                is AppScreen.ProfileEdit -> "edit_${screen.chatId}"
+                                is AppScreen.ChannelManage -> "ch_${screen.chatId}"
+                                else -> screen::class.simpleName ?: "s"
+                            }
+                        },
+                        label = "screenTransition"
+                    ) { sc ->
+                    when (sc) {
                         is AppScreen.Loading -> {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -416,6 +453,7 @@ class MainActivity : ComponentActivity() {
                             onLogout = vm::logout,
                         )
                     }
+                    }
 
                     // Photo Editor Modal
                     pendingPhotoUri?.let { uri ->
@@ -505,23 +543,28 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    // Toast Banner
+                    // Floating Frosted Glass Toast Banner
                     AnimatedVisibility(
                         visible = !state.toast.isNullOrBlank(),
-                        enter = fadeIn(),
-                        exit = fadeOut(),
+                        enter = slideInVertically(tween(240)) { -it } + fadeIn(tween(200)),
+                        exit = slideOutVertically(tween(200)) { -it } + fadeOut(tween(180)),
                         modifier = Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(top = 12.dp, start = 20.dp, end = 20.dp)
                     ) {
+                        val toastShape = RoundedCornerShape(22.dp)
                         Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = if (state.toastIsError) StatusDanger else UchqunTheme.colors.glassSurfaceStrong,
-                            shadowElevation = 6.dp
+                            shape = toastShape,
+                            color = if (state.toastIsError) StatusDanger.copy(alpha = 0.88f) else UchqunTheme.colors.glassSurfaceStrong,
+                            border = BorderStroke(
+                                0.9.dp,
+                                if (state.toastIsError) Color.White.copy(alpha = 0.35f) else UchqunTheme.colors.glassBorderTop
+                            ),
+                            shadowElevation = 10.dp
                         ) {
                             Text(
                                 text = state.toast.orEmpty(),
                                 color = if (state.toastIsError) Color.White else MaterialTheme.colorScheme.onSurface,
                                 fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 11.dp)
                             )
                         }
                     }

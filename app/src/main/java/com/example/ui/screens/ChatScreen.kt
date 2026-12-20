@@ -48,6 +48,7 @@ import coil.compose.AsyncImage
 import com.example.data.*
 import com.example.ui.MainUiState
 import com.example.ui.components.ChatWallpaperBackdrop
+import com.example.ui.components.GlassSurface
 import com.example.ui.components.UchqunAvatar
 import com.example.ui.components.formatDateHeader
 import com.example.ui.components.formatDuration
@@ -160,23 +161,33 @@ fun ChatScreen(
         return cal.get(Calendar.YEAR) * 1000 + cal.get(Calendar.DAY_OF_YEAR)
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Full-bleed luminous wallpaper shines behind floating glass header & composer dock
+        ChatWallpaperBackdrop(
+            wallpaper = state.prefs.wallpaper,
+            customWallpaperUri = state.prefs.customWallpaperUri
+        )
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface)
+            .background(Color.Transparent)
             .safeDrawingPadding()
             .imePadding()
     ) {
-        // Clean Messenger Header
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 0.dp,
-            modifier = Modifier.fillMaxWidth()
+        // Floating Frosted Liquid Glass Header
+        GlassSurface(
+            shape = RoundedCornerShape(24.dp),
+            strong = true,
+            elevation = 10.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 58.dp)
+                    .heightIn(min = 56.dp)
                     .padding(horizontal = 4.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -259,11 +270,16 @@ fun ChatScreen(
                 }
             }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.6.dp)
 
         // In-Chat Search
         AnimatedVisibility(visible = showSearch) {
-            Column(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+            GlassSurface(
+                shape = RoundedCornerShape(18.dp),
+                strong = true,
+                elevation = 6.dp,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp)
+            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
                     TextField(
                         value = searchQuery,
@@ -298,7 +314,7 @@ fun ChatScreen(
                             .padding(horizontal = 16.dp, vertical = 6.dp)
                     )
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.6.dp)
+            }
             }
         }
 
@@ -328,42 +344,44 @@ fun ChatScreen(
             }
         }
 
-        // Pinned Message Bar
+        // Pinned Message Bar (Frosted Glass Pill)
         if (state.pinnedMessages.isNotEmpty() && state.prefs.showPinBar) {
             val topPin = state.pinnedMessages.first()
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface)
-                    .clickable { showPinsSheet = true }
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
+            GlassSurface(
+                shape = RoundedCornerShape(16.dp),
+                strong = false,
+                elevation = 4.dp,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 3.dp)
             ) {
-                Box(Modifier.width(3.dp).height(26.dp).background(ext.accent, RoundedCornerShape(2.dp)))
-                Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(strings.pinnedMessages, fontSize = 11.sp, color = ext.accent, fontWeight = FontWeight.SemiBold)
-                    Text(topPin.text.ifBlank { topPin.info }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showPinsSheet = true }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.width(3.dp).height(26.dp).background(ext.accent, RoundedCornerShape(2.dp)))
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(strings.pinnedMessages, fontSize = 11.sp, color = ext.accent, fontWeight = FontWeight.SemiBold)
+                        Text(topPin.text.ifBlank { topPin.info }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Icon(Icons.Outlined.PushPin, contentDescription = null, tint = ext.subtleText, modifier = Modifier.size(17.dp))
                 }
-                Icon(Icons.Outlined.PushPin, contentDescription = null, tint = ext.subtleText, modifier = Modifier.size(17.dp))
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.6.dp)
         }
 
-        // Chat Conversation Area with dedicated Wallpaper Backdrop
+        // Chat Conversation Area (wallpaper already fills screen edge-to-edge)
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            ChatWallpaperBackdrop(
-                wallpaper = state.prefs.wallpaper,
-                customWallpaperUri = state.prefs.customWallpaperUri
-            )
 
             if (state.messagesLoading && state.activeMessages.isEmpty()) {
                 CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
             } else if (state.activeMessages.isEmpty()) {
                 Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                    border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shape = RoundedCornerShape(26.dp),
+                    color = ext.glassSurfaceStrong.copy(alpha = if (ext.isDark) 0.78f else 0.85f),
+                    border = BorderStroke(0.9.dp, ext.specularBorder),
+                    shadowElevation = 10.dp,
                     modifier = Modifier
                         .align(Alignment.Center)
                         .padding(28.dp)
@@ -470,9 +488,9 @@ fun ChatScreen(
                         item(key = "channel_ad") {
                             LaunchedEffect(channelAd.id) { api.trackAdEvent(channelAd.id, "v") }
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                                border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant),
+                                shape = RoundedCornerShape(16.dp),
+                                color = ext.glassSurfaceStrong.copy(alpha = if (ext.isDark) 0.78f else 0.85f),
+                                border = BorderStroke(0.8.dp, ext.specularBorder),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 14.dp, vertical = 6.dp)
@@ -497,31 +515,36 @@ fun ChatScreen(
 
         // Upload Progress
         AnimatedVisibility(visible = state.uploadProgress.active) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface)
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
+            GlassSurface(
+                shape = RoundedCornerShape(16.dp),
+                strong = true,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 3.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("${state.uploadProgress.fileName} (${state.uploadProgress.percent}%)", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.height(4.dp))
-                    LinearProgressIndicator(progress = { state.uploadProgress.percent / 100f }, modifier = Modifier.fillMaxWidth())
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("${state.uploadProgress.fileName} (${state.uploadProgress.percent}%)", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.height(4.dp))
+                        LinearProgressIndicator(progress = { state.uploadProgress.percent / 100f }, modifier = Modifier.fillMaxWidth())
+                    }
+                    IconButton(onClick = onCancelUpload) { Icon(Icons.Default.Close, contentDescription = strings.cancel) }
                 }
-                IconButton(onClick = onCancelUpload) { Icon(Icons.Default.Close, contentDescription = strings.cancel) }
             }
         }
 
         // Reply / Edit Bar
         AnimatedVisibility(visible = state.replyingTo != null || state.editingMessage != null) {
             val target = state.editingMessage ?: state.replyingTo
-            Column {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.6.dp)
+            GlassSurface(
+                shape = RoundedCornerShape(18.dp),
+                strong = true,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 3.dp)
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface)
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -540,8 +563,12 @@ fun ChatScreen(
 
         // Optional Quick Templates Strip (opened from attach or header menu)
         AnimatedVisibility(visible = showTemplates && !dialog.readOnly) {
-            Column(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.6.dp)
+            GlassSurface(
+                shape = RoundedCornerShape(18.dp),
+                strong = true,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 3.dp)
+            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -561,14 +588,16 @@ fun ChatScreen(
                                 onDraftChange(text)
                                 showTemplates = false
                             },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             color = ext.accentSoft,
+                            border = BorderStroke(0.7.dp, ext.accent.copy(alpha = 0.35f)),
                             modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
                             Text(tpl.title, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = ext.accent, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
                         }
                     }
                 }
+            }
             }
         }
 
@@ -578,8 +607,11 @@ fun ChatScreen(
                 if (text.startsWith("/")) botCommands.filter { it.startsWith(text.trim().lowercase()) }.ifEmpty { botCommands }
                 else botCommands
             }
-            Column(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.6.dp)
+            GlassSurface(
+                shape = RoundedCornerShape(18.dp),
+                strong = true,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 3.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -592,8 +624,9 @@ fun ChatScreen(
                                 onDraftChange("")
                                 onSendMessage(cmd, 0L)
                             },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             color = ext.accentSoft,
+                            border = BorderStroke(0.7.dp, ext.accent.copy(alpha = 0.35f)),
                             modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
                             Text(
@@ -609,33 +642,36 @@ fun ChatScreen(
             }
         }
 
-        // Persistent Toggleable ReplyKeyboard Dock (Telegram-style bot keyboard)
+        // Persistent Toggleable ReplyKeyboard Dock (Telegram-style frosted glass bot keyboard)
         AnimatedVisibility(visible = showReplyKeyboard && replyKeyboardButtons.isNotEmpty() && !showStickers && !dialog.readOnly) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+            GlassSurface(
+                shape = RoundedCornerShape(20.dp),
+                strong = true,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 3.dp)
             ) {
-                replyKeyboardButtons.chunked(2).forEach { rowBtns ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        rowBtns.forEach { btn ->
-                            Surface(
-                                onClick = { onSendMessage(btn.text, 0L) },
-                                shape = RoundedCornerShape(11.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-                                border = BorderStroke(0.7.dp, MaterialTheme.colorScheme.outlineVariant),
-                                modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("reply_kb_btn")
-                            ) {
-                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                                    Text(
-                                        btn.text,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Medium
-                                    )
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    replyKeyboardButtons.chunked(2).forEach { rowBtns ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            rowBtns.forEach { btn ->
+                                Surface(
+                                    onClick = { onSendMessage(btn.text, 0L) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = ext.glassSurfaceElevated.copy(alpha = if (ext.isDark) 0.72f else 0.85f),
+                                    border = BorderStroke(0.7.dp, ext.specularBorder),
+                                    modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("reply_kb_btn")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                        Text(
+                                            btn.text,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -683,43 +719,57 @@ fun ChatScreen(
             )
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.6.dp)
-
-        // Clean, Spacious Messenger Composer Bar
+        // Floating Frosted Liquid Glass Composer Dock
         if (dialog.readOnly) {
-            Box(
-                modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(14.dp),
-                contentAlignment = Alignment.Center
+            GlassSurface(
+                shape = RoundedCornerShape(24.dp),
+                strong = true,
+                elevation = 8.dp,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)
             ) {
-                Text(strings.readOnlyHint, color = ext.subtleText, fontWeight = FontWeight.Medium)
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(strings.readOnlyHint, color = ext.subtleText, fontWeight = FontWeight.Medium)
+                }
             }
         } else if (recordingState.isRecording) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface)
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
+            GlassSurface(
+                shape = RoundedCornerShape(28.dp),
+                strong = true,
+                elevation = 10.dp,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)
             ) {
-                Icon(Icons.Default.FiberManualRecord, contentDescription = null, tint = StatusDanger, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("${strings.recording} ${formatDuration(recordingState.elapsedSec)}", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                TextButton(onClick = onCancelVoice) { Text(strings.cancel, color = StatusDanger) }
-                IconButton(
-                    onClick = onStopVoice,
-                    modifier = Modifier.size(48.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(modifier = Modifier.size(40.dp).clip(CircleShape).background(ext.accent), contentAlignment = Alignment.Center) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = strings.send, tint = Color.White, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.FiberManualRecord, contentDescription = null, tint = StatusDanger, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("${strings.recording} ${formatDuration(recordingState.elapsedSec)}", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onCancelVoice) { Text(strings.cancel, color = StatusDanger) }
+                    IconButton(
+                        onClick = onStopVoice,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Box(modifier = Modifier.size(40.dp).clip(CircleShape).background(ext.accentGradient), contentAlignment = Alignment.Center) {
+                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = strings.send, tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
                     }
                 }
             }
         } else {
+            GlassSurface(
+                shape = RoundedCornerShape(28.dp),
+                strong = true,
+                elevation = 12.dp,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)
+            ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface)
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
                 // Bot Slash Command Menu button (for bot chats)
@@ -848,7 +898,7 @@ fun ChatScreen(
                         modifier = Modifier.size(48.dp).testTag("chat_send_btn")
                     ) {
                         Box(
-                            modifier = Modifier.size(40.dp).clip(CircleShape).background(ext.accent),
+                            modifier = Modifier.size(40.dp).clip(CircleShape).background(ext.accentGradient),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(Icons.AutoMirrored.Filled.Send, contentDescription = strings.send, tint = Color.White, modifier = Modifier.size(19.dp))
@@ -856,7 +906,9 @@ fun ChatScreen(
                     }
                 }
             }
+            }
         }
+    }
     }
 
     // Message Action Dialog

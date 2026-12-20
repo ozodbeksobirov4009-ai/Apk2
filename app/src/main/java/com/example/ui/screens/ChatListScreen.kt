@@ -2,7 +2,16 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,10 +49,13 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.data.*
 import com.example.ui.MainUiState
+import com.example.ui.components.GlassSurface
 import com.example.ui.components.ReadTickIcon
 import com.example.ui.components.UchqunAvatar
+import com.example.ui.components.UchqunMotion
 import com.example.ui.components.formatTimeShort
 import com.example.ui.theme.*
+import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.launch
 
 @Composable
@@ -87,55 +99,67 @@ fun MainHomeScreen(
         state.dialogs.sumOf { if (!it.archived && !it.muted) it.unread else 0 }
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    val ext = UchqunTheme.colors
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().background(Color.Transparent)) {
         val isWide = maxWidth >= 700.dp
 
         if (isWide) {
             Row(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
-                NavigationRail(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.fillMaxHeight().width(80.dp)
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .padding(start = 10.dp, top = 12.dp, bottom = 12.dp)
                 ) {
-                    Spacer(Modifier.height(16.dp))
-                    NavigationRailItem(
-                        selected = state.tab == MainTab.CONTACTS,
-                        onClick = { onTabChange(MainTab.CONTACTS) },
-                        icon = {
-                            Icon(
-                                if (state.tab == MainTab.CONTACTS) Icons.Filled.People else Icons.Outlined.People,
-                                contentDescription = strings.contacts
+                    GlassSurface(
+                        shape = RoundedCornerShape(26.dp),
+                        strong = true,
+                        modifier = Modifier.fillMaxHeight().width(80.dp)
+                    ) {
+                        NavigationRail(
+                            containerColor = Color.Transparent,
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            Spacer(Modifier.height(16.dp))
+                            NavigationRailItem(
+                                selected = state.tab == MainTab.CONTACTS,
+                                onClick = { onTabChange(MainTab.CONTACTS) },
+                                icon = {
+                                    Icon(
+                                        if (state.tab == MainTab.CONTACTS) Icons.Filled.People else Icons.Outlined.People,
+                                        contentDescription = strings.contacts
+                                    )
+                                },
+                                label = { Text(strings.contacts, maxLines = 1) }
                             )
-                        },
-                        label = { Text(strings.contacts, maxLines = 1) }
-                    )
-                    NavigationRailItem(
-                        selected = state.tab == MainTab.CHATS,
-                        onClick = { onTabChange(MainTab.CHATS) },
-                        icon = {
-                            BadgedBox(badge = {
-                                if (unreadTotal > 0) Badge { Text(if (unreadTotal > 99) "99+" else "$unreadTotal") }
-                            }) {
-                                Icon(
-                                    if (state.tab == MainTab.CHATS) Icons.Filled.ChatBubble else Icons.Outlined.ChatBubbleOutline,
-                                    contentDescription = strings.chats
-                                )
-                            }
-                        },
-                        label = { Text(strings.chats, maxLines = 1) }
-                    )
-                    NavigationRailItem(
-                        selected = state.tab == MainTab.SETTINGS,
-                        onClick = { onTabChange(MainTab.SETTINGS) },
-                        icon = {
-                            Icon(
-                                if (state.tab == MainTab.SETTINGS) Icons.Filled.Settings else Icons.Outlined.Settings,
-                                contentDescription = strings.settings
+                            NavigationRailItem(
+                                selected = state.tab == MainTab.CHATS,
+                                onClick = { onTabChange(MainTab.CHATS) },
+                                icon = {
+                                    BadgedBox(badge = {
+                                        if (unreadTotal > 0) Badge(containerColor = ext.accent) { Text(if (unreadTotal > 99) "99+" else "$unreadTotal", color = Color.White) }
+                                    }) {
+                                        Icon(
+                                            if (state.tab == MainTab.CHATS) Icons.Filled.ChatBubble else Icons.Outlined.ChatBubbleOutline,
+                                            contentDescription = strings.chats
+                                        )
+                                    }
+                                },
+                                label = { Text(strings.chats, maxLines = 1) }
                             )
-                        },
-                        label = { Text(strings.settings, maxLines = 1) }
-                    )
+                            NavigationRailItem(
+                                selected = state.tab == MainTab.SETTINGS,
+                                onClick = { onTabChange(MainTab.SETTINGS) },
+                                icon = {
+                                    Icon(
+                                        if (state.tab == MainTab.SETTINGS) Icons.Filled.Settings else Icons.Outlined.Settings,
+                                        contentDescription = strings.settings
+                                    )
+                                },
+                                label = { Text(strings.settings, maxLines = 1) }
+                            )
+                        }
+                    }
                 }
-                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                     HomeTabBody(
                         state = state,
@@ -175,69 +199,8 @@ fun MainHomeScreen(
                 }
             }
         } else {
-            Scaffold(
-                containerColor = MaterialTheme.colorScheme.background,
-                bottomBar = {
-                    Column {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.6.dp)
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 0.dp,
-                            windowInsets = WindowInsets.navigationBars,
-                        ) {
-                            NavigationBarItem(
-                                selected = state.tab == MainTab.CONTACTS,
-                                onClick = { onTabChange(MainTab.CONTACTS) },
-                                icon = {
-                                    Icon(
-                                        if (state.tab == MainTab.CONTACTS) Icons.Filled.People else Icons.Outlined.People,
-                                        contentDescription = strings.contacts
-                                    )
-                                },
-                                label = { Text(strings.contacts, maxLines = 1) },
-                                modifier = Modifier.testTag("nav_tab_contacts")
-                            )
-                            NavigationBarItem(
-                                selected = state.tab == MainTab.CHATS,
-                                onClick = { onTabChange(MainTab.CHATS) },
-                                icon = {
-                                    BadgedBox(badge = {
-                                        if (unreadTotal > 0) {
-                                            Badge(containerColor = UchqunTheme.colors.accent) {
-                                                Text(
-                                                    if (unreadTotal > 99) "99+" else "$unreadTotal",
-                                                    color = Color.White,
-                                                    fontSize = 10.sp
-                                                )
-                                            }
-                                        }
-                                    }) {
-                                        Icon(
-                                            if (state.tab == MainTab.CHATS) Icons.Filled.ChatBubble else Icons.Outlined.ChatBubbleOutline,
-                                            contentDescription = strings.chats
-                                        )
-                                    }
-                                },
-                                label = { Text(strings.chats, maxLines = 1) },
-                                modifier = Modifier.testTag("nav_tab_chats")
-                            )
-                            NavigationBarItem(
-                                selected = state.tab == MainTab.SETTINGS,
-                                onClick = { onTabChange(MainTab.SETTINGS) },
-                                icon = {
-                                    Icon(
-                                        if (state.tab == MainTab.SETTINGS) Icons.Filled.Settings else Icons.Outlined.Settings,
-                                        contentDescription = strings.settings
-                                    )
-                                },
-                                label = { Text(strings.settings, maxLines = 1) },
-                                modifier = Modifier.testTag("nav_tab_settings")
-                            )
-                        }
-                    }
-                }
-            ) { innerPadding ->
-                Box(modifier = Modifier.fillMaxSize().padding(bottom = innerPadding.calculateBottomPadding())) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Box(modifier = Modifier.fillMaxSize()) {
                     HomeTabBody(
                         state = state,
                         strings = strings,
@@ -274,12 +237,123 @@ fun MainHomeScreen(
                         onShowToast = onShowToast,
                     )
                 }
+
+                // Floating Liquid Glass Bottom Navigation Capsule
+                LiquidGlassBottomBar(
+                    currentTab = state.tab,
+                    unreadTotal = unreadTotal,
+                    strings = strings,
+                    onTabChange = onTabChange,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 12.dp)
+                )
             }
         }
     }
 
     activeStoryGroup?.let { group ->
         StoryViewerDialog(group = group, api = api, strings = strings, onDismiss = { activeStoryGroup = null })
+    }
+}
+
+@Composable
+private fun LiquidGlassBottomBar(
+    currentTab: MainTab,
+    unreadTotal: Int,
+    strings: I18n.Strings,
+    onTabChange: (MainTab) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val ext = UchqunTheme.colors
+    val tabs = listOf(
+        Triple(MainTab.CONTACTS, strings.contacts, "nav_tab_contacts"),
+        Triple(MainTab.CHATS, strings.chats, "nav_tab_chats"),
+        Triple(MainTab.SETTINGS, strings.settings, "nav_tab_settings"),
+    )
+    GlassSurface(
+        shape = RoundedCornerShape(32.dp),
+        strong = true,
+        elevation = 16.dp,
+        borderWidth = 1.dp,
+        modifier = modifier.widthIn(max = 420.dp).fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            tabs.forEach { (tab, label, tag) ->
+                val selected = currentTab == tab
+                val bg by animateColorAsState(
+                    if (selected) ext.accent.copy(alpha = if (ext.isDark) 0.28f else 0.16f) else Color.Transparent,
+                    animationSpec = UchqunMotion.colorSpec,
+                    label = "tabBg"
+                )
+                val fg by animateColorAsState(
+                    if (selected) ext.accent else ext.subtleText,
+                    animationSpec = UchqunMotion.colorSpec,
+                    label = "tabFg"
+                )
+                val scale by animateFloatAsState(
+                    if (selected) 1.04f else 1f,
+                    animationSpec = UchqunMotion.bouncySpring,
+                    label = "tabScale"
+                )
+                val icon = when (tab) {
+                    MainTab.CONTACTS -> if (selected) Icons.Filled.People else Icons.Outlined.People
+                    MainTab.CHATS -> if (selected) Icons.Filled.ChatBubble else Icons.Outlined.ChatBubbleOutline
+                    MainTab.SETTINGS -> if (selected) Icons.Filled.Settings else Icons.Outlined.Settings
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 52.dp)
+                        .graphicsLayer { scaleX = scale; scaleY = scale }
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(bg)
+                        .then(
+                            if (selected) Modifier.border(
+                                0.8.dp,
+                                ext.accent.copy(alpha = 0.42f),
+                                RoundedCornerShape(26.dp)
+                            ) else Modifier
+                        )
+                        .clickable { onTabChange(tab) }
+                        .padding(vertical = 7.dp)
+                        .testTag(tag),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        BadgedBox(badge = {
+                            if (tab == MainTab.CHATS && unreadTotal > 0) {
+                                Badge(containerColor = ext.accent) {
+                                    Text(
+                                        if (unreadTotal > 99) "99+" else "$unreadTotal",
+                                        color = Color.White,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }) {
+                            Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(22.dp))
+                        }
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = label,
+                            color = fg,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -319,7 +393,14 @@ private fun HomeTabBody(
     onRefreshContacts: () -> Unit,
     onShowToast: (String) -> Unit,
 ) {
-    when (state.tab) {
+    AnimatedContent(
+        targetState = state.tab,
+        transitionSpec = {
+            fadeIn(tween(200)) togetherWith fadeOut(tween(150))
+        },
+        label = "homeTab"
+    ) { activeTab ->
+    when (activeTab) {
         MainTab.CHATS -> ChatsTabContent(
             state = state,
             strings = strings,
@@ -372,6 +453,7 @@ private fun HomeTabBody(
             onClearCache = onClearCache,
             onLogout = onLogout,
         )
+    }
     }
 }
 
@@ -433,7 +515,7 @@ private fun ChatsTabContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface)
+            .background(Color.Transparent)
             .statusBarsPadding()
     ) {
         // Clean Messenger Header Bar
@@ -526,36 +608,42 @@ private fun ChatsTabContent(
             }
         }
 
-        // Expandable Clean Search Bar
+        // Expandable Frosted Glass Search Capsule
         AnimatedVisibility(visible = searchExpanded || state.searchQuery.isNotEmpty()) {
-            OutlinedTextField(
-                value = state.searchQuery,
-                onValueChange = onSearchChange,
-                placeholder = { Text("Chat, @username yoki kanal qidirish", color = ext.subtleText) },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = ext.subtleText) },
-                trailingIcon = {
-                    if (state.searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { onSearchChange("") }) {
-                            Icon(Icons.Default.Close, contentDescription = strings.close)
-                        }
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                    focusedBorderColor = Color.Transparent,
-                    unfocusedBorderColor = Color.Transparent,
-                ),
+            GlassSurface(
+                shape = RoundedCornerShape(18.dp),
+                strong = false,
+                elevation = 4.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .testTag("chats_search_input")
-            )
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+            ) {
+                OutlinedTextField(
+                    value = state.searchQuery,
+                    onValueChange = onSearchChange,
+                    placeholder = { Text("Chat, @username yoki kanal qidirish", color = ext.subtleText) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = ext.accent) },
+                    trailingIcon = {
+                        if (state.searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { onSearchChange("") }) {
+                                Icon(Icons.Default.Close, contentDescription = strings.close)
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                        focusedBorderColor = Color.Transparent,
+                        unfocusedBorderColor = Color.Transparent,
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("chats_search_input")
+                )
+            }
         }
 
-        // Subtle Folder Tabs (clean underline style like Telegram)
+        // Silky Glass Pill Folder Tabs
         if (!state.showArchived && !state.showHidden && state.searchQuery.isBlank()) {
             val folders = listOf(
                 ChatFolder.ALL to strings.folderAll,
@@ -569,38 +657,47 @@ private fun ChatsTabContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 folders.forEach { (f, title) ->
                     val selected = state.folder == f
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                    val pillBg by animateColorAsState(
+                        if (selected) ext.accent.copy(alpha = if (ext.isDark) 0.30f else 0.16f)
+                        else ext.glassSurface.copy(alpha = if (ext.isDark) 0.45f else 0.65f),
+                        animationSpec = UchqunMotion.colorSpec,
+                        label = "fBg"
+                    )
+                    val pillText by animateColorAsState(
+                        if (selected) ext.accent else ext.subtleText,
+                        animationSpec = UchqunMotion.colorSpec,
+                        label = "fText"
+                    )
+                    val pillBorder by animateColorAsState(
+                        if (selected) ext.accent.copy(alpha = 0.55f) else ext.glassBorderTop.copy(alpha = 0.5f),
+                        animationSpec = UchqunMotion.colorSpec,
+                        label = "fBorder"
+                    )
+                    Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(pillBg)
+                            .border(0.8.dp, pillBorder, RoundedCornerShape(18.dp))
                             .clickable { onFolderChange(f) }
-                            .padding(horizontal = 12.dp)
-                            .testTag("folder_${f.key}")
+                            .padding(horizontal = 14.dp, vertical = 7.dp)
+                            .testTag("folder_${f.key}"),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = title,
-                            color = if (selected) ext.accent else ext.subtleText,
-                            fontSize = 14.sp,
+                            color = pillText,
+                            fontSize = 13.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             maxLines = 1,
-                            modifier = Modifier.padding(vertical = 10.dp)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .height(3.dp)
-                                .width(28.dp)
-                                .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
-                                .background(if (selected) ext.accent else Color.Transparent)
                         )
                     }
                 }
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.6.dp)
         }
 
         // Subtle active Auto-Reply status bar ONLY when turned on
@@ -659,17 +756,28 @@ private fun ChatsTabContent(
 
         val storiesById = remember(state.stories) { state.stories.associateBy { it.id } }
 
-        // Main Chat List
-        LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        // Main Chat List (glides cleanly behind the floating glass bottom nav bar)
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(bottom = 104.dp)
+        ) {
             // Stories Strip (always shown on main Chats view when not searching, like Telegram)
             if (!state.showArchived && !state.showHidden && state.searchQuery.isBlank()) {
                 item(key = "stories_row") {
                     val myStory = state.stories.firstOrNull { it.self }
                     val otherStories = state.stories.filterNot { it.self }
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    GlassSurface(
+                        shape = RoundedCornerShape(22.dp),
+                        strong = false,
+                        elevation = 4.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
                         item(key = "add_story") {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -753,7 +861,7 @@ private fun ChatsTabContent(
                             }
                         }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.6.dp)
+                    }
                 }
             }
 
@@ -870,11 +978,6 @@ private fun ChatsTabContent(
                         onToggleHide = { onToggleHideChat(dlg.id) },
                         onDelete = { onDeleteDialog(dlg) },
                     )
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                        thickness = 0.5.dp,
-                        modifier = Modifier.padding(start = if (state.prefs.compactMode) 74.dp else 82.dp)
-                    )
                 }
             }
 
@@ -929,11 +1032,6 @@ private fun ChatsTabContent(
                             onToggleHide = {},
                             onDelete = {},
                         )
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant,
-                            thickness = 0.5.dp,
-                            modifier = Modifier.padding(start = 74.dp)
-                        )
                     }
                 }
             }
@@ -974,15 +1072,19 @@ private fun DialogRowItem(
         }
     }
 
-    Box {
+    val rowShape = RoundedCornerShape(18.dp)
+    Box(modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.5.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .clip(rowShape)
+                .background(ext.glassSurface.copy(alpha = if (ext.isDark) 0.56f else 0.72f))
+                .border(0.6.dp, ext.glassBorderTop.copy(alpha = if (ext.isDark) 0.22f else 0.65f), rowShape)
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = { menuOpen = true }
                 )
-                .padding(horizontal = 16.dp, vertical = if (compact) 8.dp else 11.dp)
+                .padding(horizontal = 12.dp, vertical = if (compact) 8.dp else 10.dp)
                 .testTag("dialog_row_${dialog.id}"),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1112,11 +1214,11 @@ private fun ContactsTabContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface)
+            .background(Color.Transparent)
             .statusBarsPadding()
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 6.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
@@ -1125,40 +1227,57 @@ private fun ContactsTabContent(
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
             )
-            FilledTonalButton(
-                onClick = { showAddDialog = true },
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.testTag("contacts_add_btn")
+            GlassSurface(
+                shape = RoundedCornerShape(16.dp),
+                strong = false,
+                elevation = 4.dp,
             ) {
-                Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Qo‘shish", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Row(
+                    modifier = Modifier
+                        .clickable { showAddDialog = true }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .testTag("contacts_add_btn"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.PersonAdd, contentDescription = null, tint = ext.accent, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Qo‘shish", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ext.accent)
+                }
             }
         }
-        OutlinedTextField(
-            value = filter,
-            onValueChange = { filter = it; onSearchChange(it) },
-            placeholder = { Text("@username, kanal yoki ism qidirish", color = ext.subtleText) },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = ext.subtleText) },
-            trailingIcon = {
-                if (filter.isNotEmpty()) {
-                    IconButton(onClick = { filter = ""; onSearchChange("") }) {
-                        Icon(Icons.Default.Close, contentDescription = strings.close)
+        GlassSurface(
+            shape = RoundedCornerShape(18.dp),
+            strong = false,
+            elevation = 4.dp,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)
+        ) {
+            OutlinedTextField(
+                value = filter,
+                onValueChange = { filter = it; onSearchChange(it) },
+                placeholder = { Text("@username, kanal yoki ism qidirish", color = ext.subtleText) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = ext.accent) },
+                trailingIcon = {
+                    if (filter.isNotEmpty()) {
+                        IconButton(onClick = { filter = ""; onSearchChange("") }) {
+                            Icon(Icons.Default.Close, contentDescription = strings.close)
+                        }
                     }
-                }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(14.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                focusedBorderColor = Color.Transparent,
-                unfocusedBorderColor = Color.Transparent,
-            ),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
-        )
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(18.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    focusedBorderColor = Color.Transparent,
+                    unfocusedBorderColor = Color.Transparent,
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 104.dp)
+        ) {
             items(shown, key = { "c_${it.id}" }) { contact ->
                 Row(
                     modifier = Modifier

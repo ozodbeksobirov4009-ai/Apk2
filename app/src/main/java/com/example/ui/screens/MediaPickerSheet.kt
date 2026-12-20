@@ -174,7 +174,7 @@ fun EmojiGifStickerPanel(
         modifier = Modifier
             .fillMaxWidth()
             .height(292.dp)
-            .background(MaterialTheme.colorScheme.surface)
+            .background(UchqunTheme.colors.glassSurfaceStrong)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.6.dp)
@@ -478,7 +478,7 @@ fun EmojiGifStickerPanel(
             )
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface,
+                color = UchqunTheme.colors.glassSurfaceStrong,
                 border = BorderStroke(1.dp, ext.accent.copy(alpha = 0.35f)),
                 shadowElevation = 10.dp,
                 modifier = Modifier.clickable { previewEmoji = null }
