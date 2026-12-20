@@ -65,6 +65,8 @@ class MainActivity : ComponentActivity() {
             val autoReplyLogs by vm.productivity.logs.collectAsStateWithLifecycle()
             val templates by vm.productivity.templates.collectAsStateWithLifecycle()
             val notes by vm.productivity.notes.collectAsStateWithLifecycle()
+            val crmMap by vm.productivity.crmMap.collectAsStateWithLifecycle()
+            val allChatTasks by vm.productivity.tasks.collectAsStateWithLifecycle()
             val strings = remember(state.prefs.lang) { I18n.of(state.prefs.lang) }
             val scope = rememberCoroutineScope()
 
@@ -159,6 +161,7 @@ class MainActivity : ComponentActivity() {
                                 autoReplyLogsCount = autoReplyLogs.size,
                                 templatesCount = templates.size,
                                 notesCount = notes.size,
+                                crmMap = crmMap,
                                 onTabChange = vm::setTab,
                                 onFolderChange = vm::setFolder,
                                 onSearchChange = vm::setSearchQuery,
@@ -199,11 +202,22 @@ class MainActivity : ComponentActivity() {
                                 playerState = playerState,
                                 recordingState = recordingState,
                                 templates = templates,
+                                crmInfo = crmMap[sc.dialog.id],
+                                chatTasks = allChatTasks.filter { it.chatId == sc.dialog.id },
                                 initialDraft = vm.prefsStore.getDraft(sc.dialog.id),
                                 onDraftChange = { d -> vm.prefsStore.saveDraft(sc.dialog.id, d) },
                                 onBack = { vm.goBack() },
                                 onOpenProfile = { vm.navigate(AppScreen.Profile(sc.dialog.id, sc.dialog.name)) },
                                 onOpenTemplates = { vm.navigate(AppScreen.Templates) },
+                                onSaveCrm = { tag, note ->
+                                    vm.productivity.setChatCrm(sc.dialog.id, tag, note)
+                                    vm.showToast("CRM ma’lumoti saqlandi ✓")
+                                },
+                                onAddTask = { msgId, taskText ->
+                                    vm.productivity.addChatTask(sc.dialog.id, msgId, taskText)
+                                },
+                                onToggleTask = vm.productivity::toggleChatTask,
+                                onDeleteTask = vm.productivity::deleteChatTask,
                                 onSendMessage = { txt, at -> vm.sendMessage(sc.dialog.id, txt, at) },
                                 onReply = vm::setReplyingTo,
                                 onEdit = vm::setEditingMessage,

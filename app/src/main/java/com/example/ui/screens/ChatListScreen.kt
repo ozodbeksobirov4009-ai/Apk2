@@ -62,6 +62,7 @@ fun MainHomeScreen(
     autoReplyLogsCount: Int,
     templatesCount: Int,
     notesCount: Int,
+    crmMap: Map<String, ChatCrmInfo>,
     onTabChange: (MainTab) -> Unit,
     onFolderChange: (ChatFolder) -> Unit,
     onSearchChange: (String) -> Unit,
@@ -124,6 +125,7 @@ fun MainHomeScreen(
                         api = api,
                         playerState = playerState,
                         autoReplyEnabled = autoReplyConfig.enabled,
+                        crmMap = crmMap,
                         onFolderChange = onFolderChange,
                         onSearchChange = onSearchChange,
                         onOpenChat = onOpenChat,
@@ -304,6 +306,7 @@ private fun ChatsTabContent(
     api: UchqunApiClient,
     playerState: PlayerState,
     autoReplyEnabled: Boolean,
+    crmMap: Map<String, ChatCrmInfo>,
     onFolderChange: (ChatFolder) -> Unit,
     onSearchChange: (String) -> Unit,
     onOpenChat: (DialogItem) -> Unit,
@@ -340,15 +343,17 @@ private fun ChatsTabContent(
     val pinnedCards = remember(visibleBase, state.showArchived, state.showHidden, state.searchQuery) {
         if (!state.showArchived && !state.showHidden && state.searchQuery.isBlank()) visibleBase.filter { it.pinned }.take(8) else emptyList()
     }
-    val filteredDialogs = remember(visibleBase, state.folder, state.searchQuery) {
+    val filteredDialogs = remember(visibleBase, state.folder, state.searchQuery, crmMap) {
         val byFolder = when (state.folder) {
             ChatFolder.ALL -> visibleBase
             ChatFolder.UNREAD -> visibleBase.filter { it.unread > 0 }
+            ChatFolder.CRM -> visibleBase.filter { crmMap.containsKey(it.id) }
             else -> visibleBase.filter { it.kind == state.folder.key }
         }
         val q = state.searchQuery.trim().lowercase()
         if (q.isEmpty()) byFolder else byFolder.filter {
-            it.name.lowercase().contains(q) || it.last.lowercase().contains(q)
+            it.name.lowercase().contains(q) || it.last.lowercase().contains(q) ||
+                (crmMap[it.id]?.note?.lowercase()?.contains(q) == true)
         }
     }
 
@@ -643,6 +648,7 @@ private fun ChatsTabContent(
                         ChatFolder.CHANNELS to strings.folderChannels,
                         ChatFolder.BOTS to strings.folderBots,
                         ChatFolder.UNREAD to strings.folderUnread,
+                        ChatFolder.CRM to "CRM",
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
@@ -735,6 +741,7 @@ private fun ChatsTabContent(
                         api = api,
                         compact = state.prefs.compactMode,
                         isHidden = state.prefs.hiddenChatIds.contains(dlg.id),
+                        crmInfo = crmMap[dlg.id],
                         strings = strings,
                         onClick = { onOpenChat(dlg) },
                         onToggleMute = { onToggleMute(dlg) },
@@ -758,7 +765,7 @@ private fun ChatsTabContent(
                 items(state.globalResults, key = { "glb_${it.id}" }) { dlg ->
                     DialogRowItem(
                         dialog = dlg.copy(last = if (dlg.username.isNotBlank()) "@${dlg.username}" else dlg.kind),
-                        api = api, compact = true, isHidden = false, strings = strings,
+                        api = api, compact = true, isHidden = false, crmInfo = crmMap[dlg.id], strings = strings,
                         onClick = { onOpenChat(dlg) },
                         onToggleMute = {}, onToggleArchive = {}, onToggleHide = {}, onDelete = {},
                     )
@@ -774,6 +781,7 @@ private fun DialogRowItem(
     api: UchqunApiClient,
     compact: Boolean,
     isHidden: Boolean,
+    crmInfo: ChatCrmInfo?,
     strings: I18n.Strings,
     onClick: () -> Unit,
     onToggleMute: () -> Unit,
@@ -831,6 +839,25 @@ private fun DialogRowItem(
                     if (dialog.pinned) {
                         Spacer(Modifier.width(4.dp))
                         Icon(Icons.Default.PushPin, contentDescription = null, tint = ext.accent, modifier = Modifier.size(13.dp))
+                    }
+                    val crmTag = crmInfo?.let { CrmTag.fromKey(it.tagKey) }
+                    if (crmTag != null) {
+                        val tagColor = Color(crmTag.colorHex)
+                        Spacer(Modifier.width(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = tagColor.copy(alpha = 0.18f),
+                            border = BorderStroke(0.8.dp, tagColor.copy(alpha = 0.55f))
+                        ) {
+                            Text(
+                                text = crmTag.label,
+                                color = tagColor,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(3.dp))

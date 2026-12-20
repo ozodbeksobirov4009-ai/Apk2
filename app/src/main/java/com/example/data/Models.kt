@@ -6,7 +6,8 @@ enum class ChatFolder(val key: String) {
     GROUPS("group"),
     CHANNELS("channel"),
     BOTS("bot"),
-    UNREAD("unread")
+    UNREAD("unread"),
+    CRM("crm")
 }
 
 enum class MainTab { CONTACTS, CHATS, SETTINGS }

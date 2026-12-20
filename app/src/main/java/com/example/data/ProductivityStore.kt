@@ -55,6 +55,33 @@ data class QuickNote(
     val updatedAt: Long = System.currentTimeMillis() / 1000L,
 )
 
+enum class CrmTag(val key: String, val label: String, val colorHex: Long) {
+    NEW("new", "Yangi", 0xFF38BDF8),
+    PAYMENT("payment", "To‘lov", 0xFFFFB703),
+    VIP("vip", "VIP", 0xFFB565FF),
+    DONE("done", "Yetkazildi", 0xFF10F5A0),
+    LATER("later", "Keyinroq", 0xFFFB7185);
+
+    companion object {
+        fun fromKey(key: String): CrmTag? = entries.find { it.key == key }
+    }
+}
+
+data class ChatCrmInfo(
+    val chatId: String,
+    val tagKey: String = "",
+    val note: String = "",
+)
+
+data class ChatTaskCard(
+    val id: String = UUID.randomUUID().toString(),
+    val chatId: String,
+    val msgId: Int = 0,
+    val text: String,
+    val done: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis() / 1000L,
+)
+
 class ProductivityStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("uchqun_plus", Context.MODE_PRIVATE)
     private val lastReplyMap = mutableMapOf<String, Long>()
@@ -70,6 +97,40 @@ class ProductivityStore(context: Context) {
 
     private val _notes = MutableStateFlow(loadNotes())
     val notes: StateFlow<List<QuickNote>> = _notes.asStateFlow()
+
+    private val _crmMap = MutableStateFlow(loadCrm())
+    val crmMap: StateFlow<Map<String, ChatCrmInfo>> = _crmMap.asStateFlow()
+
+    private val _tasks = MutableStateFlow(loadTasks())
+    val tasks: StateFlow<List<ChatTaskCard>> = _tasks.asStateFlow()
+
+    fun setChatCrm(chatId: String, tagKey: String, note: String) {
+        val next = _crmMap.value.toMutableMap()
+        if (tagKey.isBlank() && note.isBlank()) next.remove(chatId)
+        else next[chatId] = ChatCrmInfo(chatId, tagKey, note.trim())
+        _crmMap.value = next
+        saveCrm(next)
+    }
+
+    fun addChatTask(chatId: String, msgId: Int, text: String) {
+        val clean = text.trim().take(200)
+        if (clean.isEmpty()) return
+        val next = listOf(ChatTaskCard(chatId = chatId, msgId = msgId, text = clean)) + _tasks.value
+        _tasks.value = next
+        saveTasks(next)
+    }
+
+    fun toggleChatTask(taskId: String) {
+        val next = _tasks.value.map { if (it.id == taskId) it.copy(done = !it.done) else it }
+        _tasks.value = next
+        saveTasks(next)
+    }
+
+    fun deleteChatTask(taskId: String) {
+        val next = _tasks.value.filterNot { it.id == taskId }
+        _tasks.value = next
+        saveTasks(next)
+    }
 
     fun updateAutoReply(transform: (AutoReplyConfig) -> AutoReplyConfig) {
         val next = transform(_autoReply.value)
@@ -265,6 +326,64 @@ class ProductivityStore(context: Context) {
             (0 until arr.length()).map { i ->
                 val o = arr.getJSONObject(i)
                 QuickNote(o.optString("id"), o.optString("ti"), o.optString("b"), o.optLong("u"))
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveCrm(map: Map<String, ChatCrmInfo>) {
+        val arr = JSONArray()
+        map.values.forEach { c ->
+            arr.put(JSONObject().put("id", c.chatId).put("tag", c.tagKey).put("note", c.note))
+        }
+        prefs.edit().putString("crm_map", arr.toString()).apply()
+    }
+
+    private fun loadCrm(): Map<String, ChatCrmInfo> {
+        val raw = prefs.getString("crm_map", null) ?: return emptyMap()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildMap {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val id = o.optString("id")
+                    if (id.isNotBlank()) {
+                        put(id, ChatCrmInfo(chatId = id, tagKey = o.optString("tag"), note = o.optString("note")))
+                    }
+                }
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun saveTasks(list: List<ChatTaskCard>) {
+        val arr = JSONArray()
+        list.forEach { t ->
+            arr.put(
+                JSONObject()
+                    .put("id", t.id)
+                    .put("c", t.chatId)
+                    .put("m", t.msgId)
+                    .put("tx", t.text)
+                    .put("d", t.done)
+                    .put("ca", t.createdAt)
+            )
+        }
+        prefs.edit().putString("chat_tasks", arr.toString()).apply()
+    }
+
+    private fun loadTasks(): List<ChatTaskCard> {
+        val raw = prefs.getString("chat_tasks", null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                ChatTaskCard(
+                    id = o.optString("id", UUID.randomUUID().toString()),
+                    chatId = o.optString("c"),
+                    msgId = o.optInt("m", 0),
+                    text = o.optString("tx"),
+                    done = o.optBoolean("d", false),
+                    createdAt = o.optLong("ca", 0L),
+                )
             }
         }.getOrDefault(emptyList())
     }

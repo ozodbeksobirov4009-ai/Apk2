@@ -64,11 +64,17 @@ fun ChatScreen(
     playerState: PlayerState,
     recordingState: RecordingState,
     templates: List<QuickTemplate>,
+    crmInfo: ChatCrmInfo?,
+    chatTasks: List<ChatTaskCard>,
     initialDraft: String,
     onDraftChange: (String) -> Unit,
     onBack: () -> Unit,
     onOpenProfile: () -> Unit,
     onOpenTemplates: () -> Unit,
+    onSaveCrm: (String, String) -> Unit,
+    onAddTask: (Int, String) -> Unit,
+    onToggleTask: (String) -> Unit,
+    onDeleteTask: (String) -> Unit,
     onSendMessage: (String, Long) -> Unit,
     onReply: (ChatMessage?) -> Unit,
     onEdit: (ChatMessage?) -> Unit,
@@ -110,6 +116,7 @@ fun ChatScreen(
     var showPinsSheet by remember { mutableStateOf(false) }
     var showScheduledSheet by remember { mutableStateOf(false) }
     var showSchedulePicker by remember { mutableStateOf(false) }
+    var showCrmSheet by remember { mutableStateOf(false) }
     var selectedMsg by remember { mutableStateOf<ChatMessage?>(null) }
     var forwardMsg by remember { mutableStateOf<ChatMessage?>(null) }
     var commentsMsg by remember { mutableStateOf<ChatMessage?>(null) }
@@ -173,6 +180,15 @@ fun ChatScreen(
                         )
                     }
                 }
+                IconButton(onClick = { showCrmSheet = true }, modifier = Modifier.testTag("chat_crm_btn")) {
+                    val activeTag = crmInfo?.let { CrmTag.fromKey(it.tagKey) }
+                    val pendingTasks = chatTasks.count { !it.done }
+                    Icon(
+                        if (activeTag != null || pendingTasks > 0) Icons.Default.TaskAlt else Icons.Default.Label,
+                        contentDescription = "CRM va vazifalar",
+                        tint = if (activeTag != null) Color(activeTag.colorHex) else if (pendingTasks > 0) ext.accent else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 IconButton(onClick = { showSearch = !showSearch }, modifier = Modifier.testTag("chat_search_btn")) {
                     Icon(Icons.Default.Search, contentDescription = strings.search)
                 }
@@ -183,6 +199,69 @@ fun ChatScreen(
                 }
                 IconButton(onClick = onJumpFirst, modifier = Modifier.testTag("chat_first_btn")) {
                     Icon(Icons.Default.VerticalAlignTop, contentDescription = strings.firstMessage)
+                }
+            }
+        }
+
+        // Compact CRM Tag & Tasks Strip
+        val headerCrmTag = crmInfo?.let { CrmTag.fromKey(it.tagKey) }
+        val openTaskCount = chatTasks.count { !it.done }
+        if (headerCrmTag != null || !crmInfo?.note.isNullOrBlank() || chatTasks.isNotEmpty()) {
+            Surface(
+                onClick = { showCrmSheet = true },
+                color = ext.glassSurfaceStrong,
+                border = BorderStroke(0.5.dp, ext.glassBorder),
+                modifier = Modifier.fillMaxWidth().testTag("chat_crm_strip")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (headerCrmTag != null) {
+                        val tagColor = Color(headerCrmTag.colorHex)
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = tagColor.copy(alpha = 0.2f),
+                            border = BorderStroke(0.8.dp, tagColor.copy(alpha = 0.6f))
+                        ) {
+                            Text(
+                                text = headerCrmTag.label,
+                                color = tagColor,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    val summaryText = when {
+                        !crmInfo?.note.isNullOrBlank() -> crmInfo!!.note
+                        openTaskCount > 0 -> "$openTaskCount ta ochiq vazifa"
+                        chatTasks.isNotEmpty() -> "Barcha vazifalar bajarildi ✓"
+                        else -> ""
+                    }
+                    Text(
+                        text = summaryText,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ext.subtleText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (chatTasks.isNotEmpty()) {
+                        Surface(
+                            shape = CircleShape,
+                            color = ext.accentSoft
+                        ) {
+                            Text(
+                                text = "${chatTasks.count { it.done }}/${chatTasks.size}",
+                                color = ext.accent,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -552,6 +631,11 @@ fun ChatScreen(
                         Triple(strings.copy, Icons.Default.ContentCopy) { clipboard.setText(AnnotatedString(msg.text)); Toast.makeText(ctx, "✓", Toast.LENGTH_SHORT).show() },
                         Triple(strings.forward, Icons.Default.Forward) { forwardMsg = msg },
                         Triple(strings.saveToSaved, Icons.Default.Bookmark) { onSave(msg.id) },
+                        Triple("Vazifa qilish", Icons.Default.CheckCircleOutline) {
+                            val taskText = msg.text.ifBlank { msg.info }.ifBlank { "Xabar #${msg.id}" }
+                            onAddTask(msg.id, taskText)
+                            Toast.makeText(ctx, "Vazifaga qo‘shildi ✓", Toast.LENGTH_SHORT).show()
+                        },
                         Triple(if (msg.pinned) strings.unpin else strings.pin, Icons.Default.PushPin) { onPin(msg.id, !msg.pinned) },
                     ).forEach { (label, icon, act) ->
                         ListItem(headlineContent = { Text(label) }, leadingContent = { Icon(icon, contentDescription = null) }, modifier = Modifier.clickable { act(); selectedMsg = null })
@@ -652,6 +736,19 @@ fun ChatScreen(
         }
     }
 
+    if (showCrmSheet) {
+        CrmAndTasksSheet(
+            dialogName = dialog.name,
+            crmInfo = crmInfo,
+            tasks = chatTasks,
+            onSaveCrm = onSaveCrm,
+            onAddTask = { txt -> onAddTask(0, txt) },
+            onToggleTask = onToggleTask,
+            onDeleteTask = onDeleteTask,
+            onDismiss = { showCrmSheet = false },
+        )
+    }
+
     commentsMsg?.let { cm ->
         CommentsSheet(chatId = dialog.id, msgId = cm.id, api = api, strings = strings, onDismiss = { commentsMsg = null })
     }
@@ -728,6 +825,131 @@ private fun CommentsSheet(
                 }
             }
             Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CrmAndTasksSheet(
+    dialogName: String,
+    crmInfo: ChatCrmInfo?,
+    tasks: List<ChatTaskCard>,
+    onSaveCrm: (String, String) -> Unit,
+    onAddTask: (String) -> Unit,
+    onToggleTask: (String) -> Unit,
+    onDeleteTask: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val ext = UchqunTheme.colors
+    var selectedTag by remember(crmInfo) { mutableStateOf(crmInfo?.tagKey.orEmpty()) }
+    var note by remember(crmInfo) { mutableStateOf(crmInfo?.note.orEmpty()) }
+    var newTask by remember { mutableStateOf("") }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 24.dp).imePadding()) {
+            Text(dialogName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("CRM teg, izoh va chat vazifalari", style = MaterialTheme.typography.bodySmall, color = ext.subtleText)
+            Spacer(Modifier.height(14.dp))
+
+            Text("Holat tegi", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CrmTag.entries.forEach { tag ->
+                    val tagColor = Color(tag.colorHex)
+                    val selected = selectedTag == tag.key
+                    Surface(
+                        onClick = { selectedTag = if (selected) "" else tag.key },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selected) tagColor.copy(alpha = 0.25f) else ext.glassSurface,
+                        border = BorderStroke(1.dp, if (selected) tagColor else ext.glassBorder),
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Text(
+                            text = tag.label,
+                            color = if (selected) tagColor else MaterialTheme.colorScheme.onSurface,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+
+            OutlinedTextField(
+                value = note,
+                onValueChange = { note = it },
+                label = { Text("Shaxsiy izoh (faqat sizga ko‘rinadi)") },
+                placeholder = { Text("Masalan: Buyurtma 250 000 so‘m, payshanba kuni") },
+                singleLine = false,
+                maxLines = 3,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(10.dp))
+            Button(
+                onClick = { onSaveCrm(selectedTag, note) },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("CRM ma’lumotini saqlash", fontWeight = FontWeight.Bold)
+            }
+
+            Spacer(Modifier.height(18.dp))
+            Text("Chat vazifalari (${tasks.count { it.done }}/${tasks.size})", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = newTask,
+                    onValueChange = { newTask = it },
+                    placeholder = { Text("Yangi vazifa qo‘shish...") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f)
+                )
+                FilledIconButton(
+                    onClick = {
+                        if (newTask.isNotBlank()) {
+                            onAddTask(newTask.trim())
+                            newTask = ""
+                        }
+                    },
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Qo‘shish")
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            if (tasks.isEmpty()) {
+                Text("Hali vazifa yo‘q. Xabarni bosib turib «Vazifa qilish» ni tanlashingiz mumkin.", style = MaterialTheme.typography.bodySmall, color = ext.subtleText, modifier = Modifier.padding(vertical = 8.dp))
+            } else {
+                LazyColumn(modifier = Modifier.heightIn(max = 220.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(tasks, key = { it.id }) { task ->
+                        GlassCard(cornerRadius = 14.dp) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(checked = task.done, onCheckedChange = { onToggleTask(task.id) })
+                                Text(
+                                    text = task.text,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (task.done) ext.subtleText else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(onClick = { onDeleteTask(task.id) }) {
+                                    Icon(Icons.Default.DeleteOutline, contentDescription = "O‘chirish", tint = StatusDanger)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
