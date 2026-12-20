@@ -657,11 +657,15 @@ private fun ChatsTabContent(
             }
         }
 
+        val storiesById = remember(state.stories) { state.stories.associateBy { it.id } }
+
         // Main Chat List
         LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            // Stories Strip (only in main Chats view when not searching)
-            if (!state.showArchived && !state.showHidden && state.searchQuery.isBlank() && state.stories.isNotEmpty()) {
+            // Stories Strip (always shown on main Chats view when not searching, like Telegram)
+            if (!state.showArchived && !state.showHidden && state.searchQuery.isBlank()) {
                 item(key = "stories_row") {
+                    val myStory = state.stories.firstOrNull { it.self }
+                    val otherStories = state.stories.filterNot { it.self }
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -669,37 +673,83 @@ private fun ChatsTabContent(
                         item(key = "add_story") {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.width(62.dp).clickable { onPickStory() }.testTag("add_story_btn")
+                                modifier = Modifier
+                                    .width(64.dp)
+                                    .clickable {
+                                        if (myStory != null) onOpenStoryGroup(myStory) else onPickStory()
+                                    }
+                                    .testTag("add_story_btn")
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(54.dp)
-                                        .clip(CircleShape)
-                                        .background(ext.accentSoft)
-                                        .border(1.5.dp, ext.accent.copy(alpha = 0.45f), CircleShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Default.Add, contentDescription = strings.addStory, tint = ext.accent)
+                                Box(modifier = Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+                                    if (myStory != null) {
+                                        UchqunAvatar(
+                                            name = state.me.name.ifBlank { "Men" },
+                                            photoUrl = api.photoUrl("me"),
+                                            size = 56.dp,
+                                            ringBrush = Brush.linearGradient(listOf(ext.accent, StatusOnline))
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .size(20.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.surface)
+                                                .padding(2.dp)
+                                                .clip(CircleShape)
+                                                .background(ext.accent)
+                                                .clickable { onPickStory() },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(Icons.Default.Add, contentDescription = strings.addStory, tint = Color.White, modifier = Modifier.size(12.dp))
+                                        }
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(56.dp)
+                                                .clip(CircleShape)
+                                                .background(ext.accentSoft)
+                                                .border(1.5.dp, ext.accent.copy(alpha = 0.5f), CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(Icons.Default.Add, contentDescription = strings.addStory, tint = ext.accent)
+                                        }
+                                    }
                                 }
                                 Spacer(Modifier.height(4.dp))
-                                Text(strings.addStory, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = ext.subtleText)
+                                Text(
+                                    text = if (myStory != null) "Mening" else strings.addStory,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = if (myStory != null) MaterialTheme.colorScheme.onSurface else ext.subtleText,
+                                    fontWeight = if (myStory != null) FontWeight.Medium else FontWeight.Normal
+                                )
                             }
                         }
-                        items(state.stories, key = { "st_${it.id}" }) { group ->
+                        items(otherStories, key = { "st_${it.id}" }) { group ->
                             val ring = if (group.unseen) Brush.linearGradient(listOf(ext.accent, StatusOnline))
-                            else Brush.linearGradient(listOf(MaterialTheme.colorScheme.outline, MaterialTheme.colorScheme.outline))
+                            else Brush.linearGradient(listOf(MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)))
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.width(62.dp).clickable { onOpenStoryGroup(group) }
+                                modifier = Modifier
+                                    .width(64.dp)
+                                    .clickable { onOpenStoryGroup(group) }
+                                    .testTag("story_bubble_${group.id}")
                             ) {
                                 UchqunAvatar(
                                     name = group.name,
                                     photoUrl = api.photoUrl(group.id),
-                                    size = 54.dp,
+                                    size = 56.dp,
                                     ringBrush = ring
                                 )
                                 Spacer(Modifier.height(4.dp))
-                                Text(group.name.substringBefore(" "), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    group.name.substringBefore(" "),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    fontWeight = if (group.unseen) FontWeight.SemiBold else FontWeight.Normal
+                                )
                             }
                         }
                     }
@@ -805,12 +855,15 @@ private fun ChatsTabContent(
                 }
             } else {
                 items(filteredDialogs, key = { "dlg_${it.id}" }) { dlg ->
+                    val dlgStory = storiesById[dlg.id]
                     DialogRowItem(
                         dialog = dlg,
                         api = api,
                         compact = state.prefs.compactMode,
                         isHidden = state.prefs.hiddenChatIds.contains(dlg.id),
                         strings = strings,
+                        storyGroup = dlgStory,
+                        onOpenStory = { if (dlgStory != null) onOpenStoryGroup(dlgStory) },
                         onClick = { onOpenChat(dlg) },
                         onToggleMute = { onToggleMute(dlg) },
                         onToggleArchive = { onToggleArchive(dlg) },
@@ -896,6 +949,8 @@ private fun DialogRowItem(
     compact: Boolean,
     isHidden: Boolean,
     strings: I18n.Strings,
+    storyGroup: StoryGroup? = null,
+    onOpenStory: (() -> Unit)? = null,
     onClick: () -> Unit,
     onToggleMute: () -> Unit,
     onToggleArchive: () -> Unit,
@@ -911,6 +966,13 @@ private fun DialogRowItem(
         "bot" -> Color(0xFF10B981) to Icons.Default.SmartToy
         else -> null to null
     }
+    val storyRing = remember(storyGroup?.unseen, ext.accent) {
+        when {
+            storyGroup == null -> null
+            storyGroup.unseen -> Brush.linearGradient(listOf(ext.accent, StatusOnline))
+            else -> Brush.linearGradient(listOf(Color.Gray.copy(alpha = 0.55f), Color.Gray.copy(alpha = 0.55f)))
+        }
+    }
 
     Box {
         Row(
@@ -924,14 +986,21 @@ private fun DialogRowItem(
                 .testTag("dialog_row_${dialog.id}"),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            UchqunAvatar(
-                name = dialog.name,
-                photoUrl = api.photoUrl(dialog.id),
-                size = avatarSize,
-                badgeColor = badgeColor,
-                badgeIcon = badgeIcon,
-                isSaved = dialog.id == "me" || dialog.name == "Saqlangan xabarlar"
-            )
+            Box(
+                modifier = if (storyGroup != null && onOpenStory != null) {
+                    Modifier.clip(CircleShape).clickable { onOpenStory() }
+                } else Modifier
+            ) {
+                UchqunAvatar(
+                    name = dialog.name,
+                    photoUrl = api.photoUrl(dialog.id),
+                    size = avatarSize,
+                    badgeColor = badgeColor,
+                    badgeIcon = badgeIcon,
+                    ringBrush = storyRing,
+                    isSaved = dialog.id == "me" || dialog.name == "Saqlangan xabarlar"
+                )
+            }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1280,22 +1349,34 @@ private fun ContactsTabContent(
 }
 
 @Composable
-private fun StoryViewerDialog(
+internal fun StoryViewerDialog(
     group: StoryGroup,
     api: UchqunApiClient,
     strings: I18n.Strings,
     onDismiss: () -> Unit,
 ) {
-    var index by remember { mutableStateOf(0) }
+    val ctx = LocalContext.current
+    val initialIdx = remember(group.id) {
+        group.stories.indexOfFirst { !it.seen }.takeIf { it >= 0 } ?: 0
+    }
+    var index by remember(group.id) { mutableStateOf(initialIdx) }
     val story = group.stories.getOrNull(index)
     var viewsInfo by remember { mutableStateOf<List<StoryViewer>>(emptyList()) }
     var showViews by remember { mutableStateOf(false) }
+    var isVideoFallback by remember(story?.id) { mutableStateOf(false) }
+    var imgLoaded by remember(story?.id) { mutableStateOf(false) }
+    val progress = remember(story?.id) { androidx.compose.animation.core.Animatable(0f) }
 
-    LaunchedEffect(story?.id) {
+    LaunchedEffect(story?.id, showViews, imgLoaded) {
         if (story != null) {
             api.markStoryRead(group.id, story.id)
             if (group.self) {
                 runCatching { api.getStoryViews(story.id) }.onSuccess { (_, _, list) -> viewsInfo = list }
+            }
+            if (!showViews && imgLoaded && !isVideoFallback) {
+                progress.snapTo(0f)
+                progress.animateTo(1f, androidx.compose.animation.core.tween(6000, easing = androidx.compose.animation.core.LinearEasing))
+                if (index < group.stories.lastIndex) index++ else onDismiss()
             }
         }
     }
@@ -1303,55 +1384,139 @@ private fun StoryViewerDialog(
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
             if (story != null) {
-                AsyncImage(
-                    model = api.storyUrl(group.id, story.id),
-                    contentDescription = story.caption,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize()
-                )
+                val storyMediaUrl = api.storyUrl(group.id, story.id)
+                if (isVideoFallback) {
+                    Column(
+                        modifier = Modifier.align(Alignment.Center).padding(32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(76.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.2f))
+                                .clickable {
+                                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(storyMediaUrl))) }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = "Videoni ochish", tint = Color.White, modifier = Modifier.size(44.dp))
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Text("Video hikoya", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(4.dp))
+                        Text("Ijro etish uchun bosing", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
+                    }
+                } else {
+                    AsyncImage(
+                        model = storyMediaUrl,
+                        contentDescription = story.caption,
+                        contentScale = ContentScale.Fit,
+                        onSuccess = { imgLoaded = true },
+                        onError = { isVideoFallback = true },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
-            Column(modifier = Modifier.fillMaxWidth().safeDrawingPadding().padding(16.dp)) {
+
+            // Left / Right tap zones
+            Row(modifier = Modifier.fillMaxSize().padding(top = 96.dp, bottom = 100.dp)) {
+                Box(modifier = Modifier.weight(1f).fillMaxHeight().clickable { if (index > 0) index-- })
+                Box(modifier = Modifier.weight(1f).fillMaxHeight().clickable { if (index < group.stories.lastIndex) index++ else onDismiss() })
+            }
+
+            // Top segmented progress bar + user info
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.65f), Color.Transparent))
+                    )
+                    .safeDrawingPadding()
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+            ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
                     group.stories.forEachIndexed { i, _ ->
+                        val frac = when {
+                            i < index -> 1f
+                            i == index -> progress.value
+                            else -> 0f
+                        }
                         Box(
-                            modifier = Modifier.weight(1f).height(3.dp).clip(RoundedCornerShape(2.dp))
-                                .background(if (i <= index) Color.White else Color.White.copy(alpha = 0.3f))
-                        )
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(Color.White.copy(alpha = 0.32f))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth(frac.coerceIn(0f, 1f))
+                                    .background(Color.White)
+                            )
+                        }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     UchqunAvatar(name = group.name, photoUrl = api.photoUrl(group.id), size = 36.dp)
                     Spacer(Modifier.width(10.dp))
-                    Text(group.name, color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(group.name, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${index + 1} / ${group.stories.size}", color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp)
+                    }
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Default.Close, contentDescription = strings.close, tint = Color.White)
                     }
                 }
             }
-            Row(modifier = Modifier.fillMaxSize().padding(top = 90.dp, bottom = 90.dp)) {
-                Box(modifier = Modifier.weight(1f).fillMaxHeight().clickable { if (index > 0) index-- })
-                Box(modifier = Modifier.weight(1f).fillMaxHeight().clickable { if (index < group.stories.lastIndex) index++ else onDismiss() })
-            }
-            Column(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding().padding(20.dp)) {
+
+            // Bottom caption & viewers (for own stories)
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)))
+                    )
+                    .safeDrawingPadding()
+                    .padding(18.dp)
+            ) {
                 if (!story?.caption.isNullOrBlank()) {
                     Text(story?.caption.orEmpty(), color = Color.White, style = MaterialTheme.typography.bodyLarge)
+                    Spacer(Modifier.height(8.dp))
                 }
                 if (group.self) {
                     TextButton(onClick = { showViews = !showViews }) {
                         Icon(Icons.Default.Visibility, contentDescription = null, tint = Color.White)
                         Spacer(Modifier.width(6.dp))
-                        Text("${viewsInfo.size} ${strings.views}", color = Color.White)
+                        Text("${viewsInfo.size} ${strings.views}", color = Color.White, fontWeight = FontWeight.SemiBold)
                     }
                     AnimatedVisibility(visible = showViews) {
                         Surface(
-                            color = Color(0xCC161B22),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp)
+                            color = Color(0xE0161B22),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp)
                         ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
-                                viewsInfo.forEach { v ->
-                                    Text("${v.name} ${if (v.like) "❤️" else ""}", color = Color.White, modifier = Modifier.padding(6.dp))
+                            LazyColumn(modifier = Modifier.padding(10.dp)) {
+                                items(viewsInfo, key = { it.id }) { v ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        UchqunAvatar(v.name, api.photoUrl(v.id), size = 30.dp)
+                                        Spacer(Modifier.width(10.dp))
+                                        Text(v.name, color = Color.White, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        if (v.likeEmoji.isNotBlank()) {
+                                            Text(v.likeEmoji, fontSize = 18.sp)
+                                        }
+                                    }
+                                }
+                                if (viewsInfo.isEmpty()) {
+                                    item {
+                                        Text("Hali hech kim ko‘rmadi", color = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(8.dp))
+                                    }
                                 }
                             }
                         }

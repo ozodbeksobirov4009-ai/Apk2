@@ -34,10 +34,15 @@ suspend fun UchqunApiClient.sendSticker(chatId: String, docId: String) {
 
 // ---- Stories ----
 suspend fun UchqunApiClient.getStories(): List<StoryGroup> {
-    val arr = getArray("/api/stories")
-    return (0 until arr.length()).map { i ->
+    val raw = getRaw("/api/stories").trim()
+    val arr = if (raw.startsWith("{")) {
+        JSONObject(raw).optJSONArray("stories") ?: JSONObject(raw).optJSONArray("peerStories") ?: JSONArray()
+    } else {
+        JSONArray(raw)
+    }
+    val groups = (0 until arr.length()).mapNotNull { i ->
         val o = arr.getJSONObject(i)
-        val sArr = o.optJSONArray("stories") ?: o.optJSONArray("items") ?: JSONArray()
+        val sArr = o.optJSONArray("items") ?: o.optJSONArray("stories") ?: JSONArray()
         val items = (0 until sArr.length()).map { j ->
             val x = sArr.getJSONObject(j)
             StoryItem(
@@ -50,14 +55,17 @@ suspend fun UchqunApiClient.getStories(): List<StoryGroup> {
                 views = x.optInt("views"),
             )
         }
+        if (items.isEmpty()) return@mapNotNull null
         StoryGroup(
             id = o.optString("id"),
-            name = o.optString("name"),
-            self = o.optBoolean("self"),
-            unseen = items.any { !it.seen } || o.optBoolean("unseen"),
+            name = o.optString("name").ifBlank { "Foydalanuvchi" },
+            self = o.optBoolean("own", o.optBoolean("self", false)),
+            unseen = items.any { !it.seen },
             stories = items,
         )
     }
+    // Own story first, then unseen stories, then seen stories (Telegram order)
+    return groups.sortedWith(compareByDescending<StoryGroup> { it.self }.thenByDescending { it.unseen })
 }
 
 suspend fun UchqunApiClient.markStoryRead(chatId: String, storyId: Int) {
@@ -69,7 +77,19 @@ suspend fun UchqunApiClient.getStoryViews(storyId: Int): Triple<Int, Int, List<S
     val arr = o.optJSONArray("views") ?: JSONArray()
     val list = (0 until arr.length()).map { i ->
         val v = arr.getJSONObject(i)
-        StoryViewer(v.optString("id"), v.optString("name"), v.optLong("date"), v.optBoolean("like"))
+        val likeRaw = v.opt("like")
+        val likeEmoji = when (likeRaw) {
+            is String -> likeRaw
+            is Boolean -> if (likeRaw) "❤️" else ""
+            else -> ""
+        }
+        StoryViewer(
+            id = v.optString("id"),
+            name = v.optString("name").ifBlank { "Nomsiz" },
+            date = v.optLong("date"),
+            like = likeEmoji.isNotBlank(),
+            likeEmoji = likeEmoji,
+        )
     }
     return Triple(o.optInt("count", list.size), o.optInt("likes"), list)
 }

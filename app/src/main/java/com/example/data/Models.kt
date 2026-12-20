@@ -138,6 +138,7 @@ data class StoryViewer(
     val name: String,
     val date: Long,
     val like: Boolean,
+    val likeEmoji: String = "",
 )
 
 data class StickerItem(

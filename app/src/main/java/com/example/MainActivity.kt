@@ -270,6 +270,9 @@ class MainActivity : ComponentActivity() {
                         }
 
                         is AppScreen.Profile -> {
+                            val matchedStory = state.stories.firstOrNull {
+                                (sc.isSelf && it.self) || it.id == sc.chatId
+                            }
                             ProfileScreen(
                                 chatId = sc.chatId,
                                 nameHint = sc.nameHint,
@@ -282,6 +285,7 @@ class MainActivity : ComponentActivity() {
                                 onOpenMemberChat = { d -> vm.navigate(AppScreen.Chat(d)) },
                                 onPlayTrack = vm::playMusicTrack,
                                 onShowMessage = { vm.showToast(it) },
+                                storyGroup = matchedStory,
                             )
                         }
 

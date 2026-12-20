@@ -10,6 +10,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -71,6 +74,7 @@ fun ProfileScreen(
     onOpenMemberChat: (DialogItem) -> Unit,
     onPlayTrack: (MusicTrack, List<MusicTrack>) -> Unit,
     onShowMessage: (String) -> Unit,
+    storyGroup: StoryGroup? = null,
 ) {
     val ext = UchqunTheme.colors
     val ctx = LocalContext.current
@@ -87,7 +91,9 @@ fun ProfileScreen(
     var gifts by remember { mutableStateOf<List<GiftItem>>(emptyList()) }
     var giftsCount by remember { mutableStateOf(0) }
     var lightboxUrl by remember { mutableStateOf<String?>(null) }
+    var lightboxIndex by remember { mutableStateOf(0) }
     var showAddContactDialog by remember { mutableStateOf(false) }
+    var showStoryViewer by remember { mutableStateOf(false) }
 
     LaunchedEffect(effectiveId) {
         loading = true
@@ -194,57 +200,177 @@ fun ProfileScreen(
         }
 
         val currentShared = sharedCache[activeTab.key].orEmpty()
+        // Telegram-style gallery photos: profile photo + 2nd, 3rd, ... recent photos from profile/chat
+        val galleryUrls = remember(p.id, sharedCache["photo"]) {
+            buildList {
+                add(api.photoUrl(p.id, big = true))
+                sharedCache["photo"].orEmpty().take(11).forEach { ph ->
+                    add(api.mediaUrl(p.id, ph.id))
+                }
+            }
+        }
+        val heroPagerState = rememberPagerState(pageCount = { galleryUrls.size.coerceAtLeast(1) })
 
         LazyColumn(modifier = Modifier.fillMaxSize()) {
-            // Profile Hero Card with full-screen zoomable photo
+            // Telegram-Style Swipeable Multi-Photo Hero Header (1st, 2nd, 3rd+ photos)
             item {
-                Column(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface)
-                        .padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .height(310.dp)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
                 ) {
-                    Box(
+                    HorizontalPager(
+                        state = heroPagerState,
                         modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable { lightboxUrl = api.photoUrl(p.id, big = true) }
-                            .testTag("profile_photo_btn")
+                            .fillMaxSize()
+                            .clickable {
+                                lightboxIndex = heroPagerState.currentPage
+                                lightboxUrl = galleryUrls.getOrNull(heroPagerState.currentPage)
+                            }
+                            .testTag("profile_photo_gallery")
+                    ) { page ->
+                        val url = galleryUrls[page]
+                        var imgErr by remember(url) { mutableStateOf(false) }
+                        if (imgErr && page == 0) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Brush.linearGradient(listOf(ext.accent, ext.accentSecondary))),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = p.name.ifBlank { nameHint }.take(2).uppercase(),
+                                    fontSize = 64.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+                        } else {
+                            AsyncImage(
+                                model = url,
+                                contentDescription = "${p.name} (${page + 1})",
+                                contentScale = ContentScale.Crop,
+                                onError = { imgErr = true },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+
+                    // Top Segmented Photo Indicator Bars (like Telegram)
+                    if (galleryUrls.size > 1) {
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent)))
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            galleryUrls.indices.forEach { i ->
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(2.8.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(if (i == heroPagerState.currentPage) Color.White else Color.White.copy(alpha = 0.38f))
+                                )
+                            }
+                        }
+                    }
+
+                    // Photo Counter Badge (top-right when multiple photos exist)
+                    if (galleryUrls.size > 1) {
+                        Surface(
+                            color = Color.Black.copy(alpha = 0.5f),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.align(Alignment.TopEnd).padding(top = 18.dp, end = 12.dp)
+                        ) {
+                            Text(
+                                "${heroPagerState.currentPage + 1} / ${galleryUrls.size}",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+
+                    // Bottom Scrim Overlay: Name, Verified/Premium, Status, Story button
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .background(
+                                Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f)))
+                            )
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.Bottom
                     ) {
-                        UchqunAvatar(
-                            name = p.name.ifBlank { nameHint },
-                            photoUrl = api.photoUrl(p.id, big = true),
-                            size = 104.dp
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = p.name.ifBlank { nameHint },
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (p.verified) Icon(Icons.Default.Verified, contentDescription = "Verified", tint = Color(0xFF60A5FA), modifier = Modifier.size(19.dp))
+                                if (p.premium) Icon(Icons.Default.Star, contentDescription = "Premium", tint = StatusPremium, modifier = Modifier.size(19.dp))
+                            }
+                            Text(
+                                text = p.status.ifBlank { if (p.count > 0) "${p.count} ${strings.members}" else "" },
+                                color = Color.White.copy(alpha = 0.85f),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        if (storyGroup != null && storyGroup.stories.isNotEmpty()) {
+                            Surface(
+                                onClick = { showStoryViewer = true },
+                                shape = RoundedCornerShape(14.dp),
+                                color = ext.accent,
+                                modifier = Modifier.testTag("profile_story_btn")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                    Text("Hikoya (${storyGroup.stories.size})", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
                     }
-                    Spacer(Modifier.height(12.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = p.name.ifBlank { nameHint },
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        if (p.verified) Icon(Icons.Default.Verified, contentDescription = "Verified", tint = ext.accent, modifier = Modifier.size(19.dp))
-                        if (p.premium) Icon(Icons.Default.Star, contentDescription = "Premium", tint = StatusPremium, modifier = Modifier.size(19.dp))
-                    }
-                    Text(
-                        text = p.status.ifBlank { if (p.count > 0) "${p.count} ${strings.members}" else "" },
-                        color = ext.subtleText,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    if (p.username.isNotBlank() || p.phone.isNotBlank() || p.bio.isNotBlank()) {
-                        Spacer(Modifier.height(14.dp))
-                        GlassCard(cornerRadius = 14.dp, modifier = Modifier.fillMaxWidth()) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (p.username.isNotBlank()) {
-                                    Text("@${p.username}", color = ext.accent, fontWeight = FontWeight.SemiBold)
-                                }
-                                if (p.phone.isNotBlank()) {
-                                    Text("+${p.phone.trimStart('+')}", style = MaterialTheme.typography.bodyMedium)
-                                }
-                                if (p.bio.isNotBlank()) {
-                                    Text(p.bio, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-                                }
+                }
+
+                // Info card (@username, phone, bio)
+                if (p.username.isNotBlank() || p.phone.isNotBlank() || p.bio.isNotBlank()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (p.phone.isNotBlank()) {
+                            Column {
+                                Text("+${p.phone.trimStart('+')}", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                                Text("Telefon raqam", style = MaterialTheme.typography.labelSmall, color = ext.subtleText)
+                            }
+                        }
+                        if (p.username.isNotBlank()) {
+                            Column {
+                                Text("@${p.username}", color = ext.accent, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+                                Text("Foydalanuvchi nomi", style = MaterialTheme.typography.labelSmall, color = ext.subtleText)
+                            }
+                        }
+                        if (p.bio.isNotBlank()) {
+                            Column {
+                                Text(p.bio, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                                Text("Ma’lumot", style = MaterialTheme.typography.labelSmall, color = ext.subtleText)
                             }
                         }
                     }
@@ -750,47 +876,85 @@ fun ProfileScreen(
         )
     }
 
-    // Full-screen pinch-to-zoom photo lightbox (for profile photo & shared photos)
-    lightboxUrl?.let { url ->
-        var scale by remember { mutableStateOf(1f) }
-        var offsetX by remember { mutableStateOf(0f) }
-        var offsetY by remember { mutableStateOf(0f) }
+    if (showStoryViewer && storyGroup != null) {
+        StoryViewerDialog(
+            group = storyGroup,
+            api = api,
+            strings = strings,
+            onDismiss = { showStoryViewer = false }
+        )
+    }
+
+    // Full-screen swipeable multi-photo pinch-to-zoom lightbox (avatar + 2nd, 3rd+ photos)
+    lightboxUrl?.let { tappedUrl ->
+        val viewerUrls = remember(tappedUrl, p.id, sharedCache["photo"]) {
+            val base = buildList {
+                add(api.photoUrl(p.id, big = true))
+                sharedCache["photo"].orEmpty().forEach { add(api.mediaUrl(p.id, it.id)) }
+            }
+            if (base.contains(tappedUrl)) base else listOf(tappedUrl) + base
+        }
+        val startIdx = remember(tappedUrl, viewerUrls) {
+            viewerUrls.indexOf(tappedUrl).coerceAtLeast(0)
+        }
+        val pagerState = rememberPagerState(initialPage = startIdx, pageCount = { viewerUrls.size })
+
         Dialog(onDismissRequest = { lightboxUrl = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black)
-                    .pointerInput(Unit) {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                            scale = (scale * zoom).coerceIn(1f, 4f)
-                            if (scale > 1f) {
-                                offsetX += pan.x
-                                offsetY += pan.y
-                            } else {
-                                offsetX = 0f
-                                offsetY = 0f
-                            }
-                        }
-                    }
-            ) {
-                AsyncImage(
-                    model = url,
-                    contentDescription = strings.photo,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer(
-                            scaleX = scale,
-                            scaleY = scale,
-                            translationX = offsetX,
-                            translationY = offsetY
+            Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+                HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+                    var scale by remember(page) { mutableStateOf(1f) }
+                    var offsetX by remember(page) { mutableStateOf(0f) }
+                    var offsetY by remember(page) { mutableStateOf(0f) }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(page) {
+                                detectTransformGestures { _, pan, zoom, _ ->
+                                    val next = (scale * zoom).coerceIn(1f, 4f)
+                                    scale = next
+                                    if (next > 1f) {
+                                        offsetX += pan.x
+                                        offsetY += pan.y
+                                    } else {
+                                        offsetX = 0f
+                                        offsetY = 0f
+                                    }
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AsyncImage(
+                            model = viewerUrls[page],
+                            contentDescription = "${p.name} ${page + 1}",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer(
+                                    scaleX = scale,
+                                    scaleY = scale,
+                                    translationX = offsetX,
+                                    translationY = offsetY
+                                )
                         )
-                )
-                IconButton(
-                    onClick = { lightboxUrl = null },
-                    modifier = Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp)
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .safeDrawingPadding()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = strings.close, tint = Color.White)
+                    Text(
+                        "${pagerState.currentPage + 1} / ${viewerUrls.size}",
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = { lightboxUrl = null }) {
+                        Icon(Icons.Default.Close, contentDescription = strings.close, tint = Color.White)
+                    }
                 }
             }
         }
