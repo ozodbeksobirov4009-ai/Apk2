@@ -188,6 +188,14 @@ suspend fun UchqunApiClient.peerAction(chatId: String, action: String) {
     postJson("/api/peer/${Uri.encode(chatId)}", JSONObject().put("do", action))
 }
 
+suspend fun UchqunApiClient.addContact(chatId: String, firstName: String, lastName: String = "") {
+    val body = JSONObject()
+        .put("do", "addContact")
+        .put("first", firstName.trim().ifBlank { "Nomsiz" })
+        .put("last", lastName.trim())
+    postJson("/api/peer/${Uri.encode(chatId)}", body)
+}
+
 suspend fun UchqunApiClient.getMembers(chatId: String): List<MemberItem> {
     val raw = getRaw("/api/members/${Uri.encode(chatId)}")
     val arr = if (raw.trimStart().startsWith("{")) {

@@ -29,6 +29,10 @@ data class AutoReplyLogEntry(
 data class AutoReplyConfig(
     val enabled: Boolean = false,
     val scope: String = "private", // private, groups, all
+    val targetFilter: String = "all", // all, only_selected, except_selected
+    val selectedChatIds: Set<String> = emptySet(),
+    val selectedChatNames: Map<String, String> = emptyMap(),
+    val presenceMode: String = "any", // any, offline, online
     val mode: String = "always", // always, schedule
     val startHour: Int = 22,
     val endHour: Int = 8,
@@ -66,16 +70,32 @@ class ProductivityStore(context: Context) {
         saveAutoReply(next)
     }
 
-    fun matchReply(chatId: String, chatKind: String, text: String): String? {
+    fun matchReply(chatId: String, chatKind: String, text: String, isUserOnline: Boolean = false): String? {
         val cfg = _autoReply.value
         if (!cfg.enabled) return null
 
-        when (cfg.scope) {
-            "private" -> if (chatKind != "user") return null
-            "groups" -> if (chatKind != "group") return null
-            else -> if (chatKind == "channel" || chatKind == "bot") return null
+        // Target filter (selected users / exclude selected users)
+        when (cfg.targetFilter) {
+            "only_selected" -> if (!cfg.selectedChatIds.contains(chatId)) return null
+            "except_selected" -> if (cfg.selectedChatIds.contains(chatId)) return null
         }
 
+        // Chat scope filter (skip only_selected users check so explicitly picked chats always work)
+        if (cfg.targetFilter != "only_selected") {
+            when (cfg.scope) {
+                "private" -> if (chatKind != "user") return null
+                "groups" -> if (chatKind != "group") return null
+                else -> if (chatKind == "channel" || chatKind == "bot") return null
+            }
+        }
+
+        // Presence filter (online / offline / any)
+        when (cfg.presenceMode) {
+            "offline" -> if (isUserOnline) return null
+            "online" -> if (!isUserOnline) return null
+        }
+
+        // Schedule time window
         if (cfg.mode == "schedule") {
             val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
             val inRange = if (cfg.startHour <= cfg.endHour) {
@@ -135,9 +155,15 @@ class ProductivityStore(context: Context) {
     }
 
     private fun saveAutoReply(cfg: AutoReplyConfig) {
+        val selIds = JSONArray().apply { cfg.selectedChatIds.forEach { put(it) } }
+        val selNames = JSONObject().apply { cfg.selectedChatNames.forEach { (k, v) -> put(k, v) } }
         val o = JSONObject()
             .put("on", cfg.enabled)
             .put("scope", cfg.scope)
+            .put("tfilter", cfg.targetFilter)
+            .put("selIds", selIds)
+            .put("selNames", selNames)
+            .put("pmode", cfg.presenceMode)
             .put("mode", cfg.mode)
             .put("start", cfg.startHour)
             .put("end", cfg.endHour)
@@ -174,9 +200,19 @@ class ProductivityStore(context: Context) {
                     enabled = x.optBoolean("on", true),
                 )
             }
+            val selArr = o.optJSONArray("selIds") ?: JSONArray()
+            val selIds = (0 until selArr.length()).mapNotNull { selArr.optString(it).takeIf(String::isNotBlank) }.toSet()
+            val namesObj = o.optJSONObject("selNames") ?: JSONObject()
+            val selNames = mutableMapOf<String, String>()
+            namesObj.keys().forEach { k -> selNames[k] = namesObj.optString(k, k) }
+
             AutoReplyConfig(
                 enabled = o.optBoolean("on", false),
                 scope = o.optString("scope", "private"),
+                targetFilter = o.optString("tfilter", "all"),
+                selectedChatIds = selIds,
+                selectedChatNames = selNames,
+                presenceMode = o.optString("pmode", "any"),
                 mode = o.optString("mode", "always"),
                 startHour = o.optInt("start", 22),
                 endHour = o.optInt("end", 8),

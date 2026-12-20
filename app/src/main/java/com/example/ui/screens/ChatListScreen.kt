@@ -79,6 +79,8 @@ fun MainHomeScreen(
     onLangChange: (String) -> Unit = {},
     onClearCache: () -> Unit = {},
     onLogout: () -> Unit = {},
+    onRefreshContacts: () -> Unit = {},
+    onShowToast: (String) -> Unit = {},
 ) {
     var activeStoryGroup by remember { mutableStateOf<StoryGroup?>(null) }
     val unreadTotal = remember(state.dialogs) {
@@ -167,6 +169,8 @@ fun MainHomeScreen(
                         onLangChange = onLangChange,
                         onClearCache = onClearCache,
                         onLogout = onLogout,
+                        onRefreshContacts = onRefreshContacts,
+                        onShowToast = onShowToast,
                     )
                 }
             }
@@ -266,6 +270,8 @@ fun MainHomeScreen(
                         onLangChange = onLangChange,
                         onClearCache = onClearCache,
                         onLogout = onLogout,
+                        onRefreshContacts = onRefreshContacts,
+                        onShowToast = onShowToast,
                     )
                 }
             }
@@ -310,6 +316,8 @@ private fun HomeTabBody(
     onLangChange: (String) -> Unit,
     onClearCache: () -> Unit,
     onLogout: () -> Unit,
+    onRefreshContacts: () -> Unit,
+    onShowToast: (String) -> Unit,
 ) {
     when (state.tab) {
         MainTab.CHATS -> ChatsTabContent(
@@ -345,6 +353,8 @@ private fun HomeTabBody(
             api = api,
             onOpenChat = onOpenChat,
             onSearchChange = onSearchChange,
+            onRefreshContacts = onRefreshContacts,
+            onShowToast = onShowToast,
         )
         MainTab.SETTINGS -> SettingsHomeContent(
             state = state,
@@ -1019,9 +1029,13 @@ private fun ContactsTabContent(
     api: UchqunApiClient,
     onOpenChat: (DialogItem) -> Unit,
     onSearchChange: (String) -> Unit,
+    onRefreshContacts: () -> Unit = {},
+    onShowToast: (String) -> Unit = {},
 ) {
     val ext = UchqunTheme.colors
+    val scope = rememberCoroutineScope()
     var filter by remember { mutableStateOf("") }
+    var showAddDialog by remember { mutableStateOf(false) }
     val shown = remember(state.contacts, filter) {
         if (filter.isBlank()) state.contacts
         else state.contacts.filter { it.name.contains(filter, ignoreCase = true) }
@@ -1032,12 +1046,27 @@ private fun ContactsTabContent(
             .background(MaterialTheme.colorScheme.surface)
             .statusBarsPadding()
     ) {
-        Text(
-            text = strings.contacts,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = strings.contacts,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            FilledTonalButton(
+                onClick = { showAddDialog = true },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.testTag("contacts_add_btn")
+            ) {
+                Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Qo‘shish", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
         OutlinedTextField(
             value = filter,
             onValueChange = { filter = it; onSearchChange(it) },
@@ -1139,6 +1168,114 @@ private fun ContactsTabContent(
                 }
             }
         }
+    }
+
+    if (showAddDialog) {
+        var userQuery by remember { mutableStateOf("") }
+        var searchResults by remember { mutableStateOf<List<DialogItem>>(emptyList()) }
+        var searching by remember { mutableStateOf(false) }
+        var pickedUser by remember { mutableStateOf<DialogItem?>(null) }
+        var customFirst by remember { mutableStateOf("") }
+        var customLast by remember { mutableStateOf("") }
+
+        LaunchedEffect(userQuery) {
+            if (userQuery.trim().length < 2) {
+                searchResults = emptyList()
+                return@LaunchedEffect
+            }
+            kotlinx.coroutines.delay(320L)
+            searching = true
+            searchResults = runCatching { api.globalSearch(userQuery.trim()).filter { it.kind == "user" } }.getOrDefault(emptyList())
+            searching = false
+        }
+
+        AlertDialog(
+            onDismissRequest = { showAddDialog = false },
+            title = { Text("Yangi kontakt qo‘shish") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (pickedUser == null) {
+                        OutlinedTextField(
+                            value = userQuery,
+                            onValueChange = { userQuery = it },
+                            label = { Text("@username yoki ism") },
+                            singleLine = true,
+                            trailingIcon = { if (searching) CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp)) },
+                            modifier = Modifier.fillMaxWidth().testTag("add_contact_search")
+                        )
+                        LazyColumn(modifier = Modifier.heightIn(max = 220.dp)) {
+                            val listToShow = if (searchResults.isNotEmpty()) searchResults
+                            else state.dialogs.filter { it.kind == "user" && it.id != "me" && (userQuery.isBlank() || it.name.contains(userQuery, true)) }.take(10)
+                            items(listToShow, key = { it.id }) { u ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            pickedUser = u
+                                            customFirst = u.name.substringBefore(" ")
+                                            customLast = u.name.substringAfter(" ", "")
+                                        }
+                                        .padding(vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    UchqunAvatar(u.name, api.photoUrl(u.id), size = 34.dp)
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(u.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        if (u.username.isNotBlank()) Text("@${u.username}", fontSize = 11.sp, color = ext.accent)
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        val target = pickedUser!!
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            UchqunAvatar(target.name, api.photoUrl(target.id), size = 38.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(target.name, fontWeight = FontWeight.SemiBold)
+                                if (target.username.isNotBlank()) Text("@${target.username}", fontSize = 11.sp, color = ext.accent)
+                            }
+                            TextButton(onClick = { pickedUser = null }) { Text("Almashtirish", fontSize = 12.sp) }
+                        }
+                        OutlinedTextField(
+                            value = customFirst,
+                            onValueChange = { customFirst = it },
+                            label = { Text("O‘zingiz istagan ism") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("add_contact_first")
+                        )
+                        OutlinedTextField(
+                            value = customLast,
+                            onValueChange = { customLast = it },
+                            label = { Text("Familiya (ixtiyoriy)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("add_contact_last")
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                if (pickedUser != null) {
+                    Button(onClick = {
+                        val target = pickedUser!!
+                        val fn = customFirst.trim()
+                        if (fn.isNotEmpty()) {
+                            showAddDialog = false
+                            scope.launch {
+                                runCatching { api.addContact(target.id, fn, customLast.trim()) }
+                                    .onSuccess {
+                                        onRefreshContacts()
+                                        onShowToast("Kontakt saqlandi: $fn ✓")
+                                    }
+                                    .onFailure { onShowToast("Kontakt qo‘shib bo‘lmadi") }
+                            }
+                        }
+                    }) { Text(strings.save) }
+                }
+            },
+            dismissButton = { TextButton(onClick = { showAddDialog = false }) { Text(strings.cancel) } }
+        )
     }
 }
 

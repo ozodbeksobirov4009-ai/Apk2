@@ -20,6 +20,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -33,7 +42,86 @@ import com.example.ui.components.formatDuration
 import com.example.ui.components.formatTimeShort
 import com.example.ui.theme.StatusDanger
 import com.example.ui.theme.UchqunTheme
+import kotlinx.coroutines.launch
 import kotlin.math.abs
+
+/**
+ * Counts pure emojis if the string contains 1..3 emojis and no letters/digits/punctuation.
+ * Returns 0 if the message has ordinary text.
+ */
+private fun pureEmojiCount(raw: String): Int {
+    val s = raw.trim()
+    if (s.isEmpty() || s.length > 24) return 0
+    var count = 0
+    var i = 0
+    var sawEmoji = false
+    while (i < s.length) {
+        val cp = s.codePointAt(i)
+        val chCount = Character.charCount(cp)
+        when {
+            cp == 0x200D || cp == 0xFE0F || cp == 0xFE0E || cp in 0x1F3FB..0x1F3FF -> {
+                // Modifier / ZWJ / variation selector
+            }
+            cp in 0x1F000..0x1FAFF ||
+                cp in 0x2600..0x27BF ||
+                cp in 0x2300..0x23FF ||
+                cp in 0x2B00..0x2BFF ||
+                cp in 0x203C..0x3299 -> {
+                if (i == 0 || s.codePointBefore(i) != 0x200D) {
+                    count++
+                }
+                sawEmoji = true
+            }
+            Character.isWhitespace(cp) -> {}
+            else -> return 0
+        }
+        i += chCount
+    }
+    return if (sawEmoji && count in 1..3) count else 0
+}
+
+private val RICH_TOKEN_REGEX = Regex(
+    """(https?://[^\s<>]+|www\.[^\s<>]+|t\.me/[^\s<>]+|@[a-zA-Z][a-zA-Z0-9_]{3,32}|/[a-zA-Z][a-zA-Z0-9_]{1,30})"""
+)
+
+private fun buildRichMessageText(
+    text: String,
+    linkColor: Color,
+    onOpenUrl: (String) -> Unit,
+    onMentionTap: (String) -> Unit,
+    onCommandTap: (String) -> Unit,
+): AnnotatedString = buildAnnotatedString {
+    append(text)
+    val linkStyle = TextLinkStyles(
+        style = SpanStyle(
+            color = linkColor,
+            textDecoration = TextDecoration.Underline,
+            fontWeight = FontWeight.Medium
+        )
+    )
+    RICH_TOKEN_REGEX.findAll(text).forEach { m ->
+        val token = m.value.trimEnd('.', ',', ';', ')', ']')
+        val start = m.range.first
+        val end = start + token.length
+        if (end <= start) return@forEach
+        val annotation = when {
+            token.startsWith("http://", true) || token.startsWith("https://", true) ->
+                LinkAnnotation.Clickable("url", linkStyle) { onOpenUrl(token) }
+            token.startsWith("www.", true) || token.startsWith("t.me/", true) ->
+                LinkAnnotation.Clickable("url", linkStyle) { onOpenUrl("https://$token") }
+            token.startsWith("@") ->
+                LinkAnnotation.Clickable("mention", TextLinkStyles(SpanStyle(color = linkColor, fontWeight = FontWeight.SemiBold))) {
+                    onMentionTap(token.removePrefix("@"))
+                }
+            token.startsWith("/") ->
+                LinkAnnotation.Clickable("cmd", TextLinkStyles(SpanStyle(color = linkColor, fontWeight = FontWeight.SemiBold))) {
+                    onCommandTap(token)
+                }
+            else -> null
+        }
+        if (annotation != null) addLink(annotation, start, end)
+    }
+}
 
 @Composable
 fun DateSeparatorPill(label: String) {
@@ -80,9 +168,11 @@ fun MessageBubbleCard(
     onOpenComments: () -> Unit,
     onDownloadFile: (String) -> Unit,
     onBotButtonTap: (String) -> Unit = {},
+    onMentionTap: (String) -> Unit = {},
 ) {
     val ext = UchqunTheme.colors
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     if (msg.media == "service") {
         Box(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
@@ -124,17 +214,82 @@ fun MessageBubbleCard(
         horizontalAlignment = if (msg.out) Alignment.End else Alignment.Start
     ) {
         val isSticker = msg.media == "sticker" || msg.media == "vsticker" || msg.media == "tgs"
+        val emojiCount = remember(msg.text, msg.media, msg.deleted, msg.btns.size) {
+            if (msg.media.isBlank() && !msg.deleted && msg.btns.isEmpty()) pureEmojiCount(msg.text) else 0
+        }
         if (isSticker) {
+            var stickerFailed by remember(msg.id) { mutableStateOf(false) }
             Box(
                 modifier = Modifier.size(164.dp).combinedClickable(onClick = {}, onLongClick = onLongPress),
                 contentAlignment = Alignment.Center
             ) {
-                AsyncImage(
-                    model = api.mediaUrl(chatId, msg.id),
-                    contentDescription = msg.alt.ifBlank { strings.stickers },
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize()
+                if (stickerFailed) {
+                    Text(msg.alt.ifBlank { "🎭" }, fontSize = 86.sp)
+                } else {
+                    AsyncImage(
+                        model = api.mediaUrl(chatId, msg.id),
+                        contentDescription = msg.alt.ifBlank { strings.stickers },
+                        contentScale = ContentScale.Fit,
+                        onError = { stickerFailed = true },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+        } else if (emojiCount in 1..3) {
+            // Animated jumbo emoji bubble (like Telegram)
+            val pop = remember(msg.id) { Animatable(0.68f) }
+            LaunchedEffect(msg.id) {
+                pop.animateTo(
+                    1f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
                 )
+            }
+            Column(
+                horizontalAlignment = if (msg.out) Alignment.End else Alignment.Start,
+                modifier = Modifier.combinedClickable(
+                    onClick = {
+                        scope.launch {
+                            pop.snapTo(1.22f)
+                            pop.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
+                        }
+                    },
+                    onLongClick = onLongPress
+                )
+            ) {
+                if (!msg.out && isGroupOrChannel && showSenderName && msg.who.isNotBlank()) {
+                    Text(
+                        text = msg.who,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ext.accent,
+                        modifier = Modifier.padding(bottom = 2.dp)
+                    )
+                }
+                Text(
+                    text = msg.text.trim(),
+                    fontSize = when (emojiCount) { 1 -> 62.sp; 2 -> 46.sp; else -> 36.sp },
+                    lineHeight = when (emojiCount) { 1 -> 70.sp; 2 -> 54.sp; else -> 44.sp },
+                    modifier = Modifier.graphicsLayer(scaleX = pop.value, scaleY = pop.value)
+                )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (ext.isDark) Color(0xAA1E2530) else Color(0xCCFFFFFF),
+                    modifier = Modifier.padding(top = 2.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(formatTimeShort(msg.date), color = ext.subtleText, fontSize = 10.sp)
+                        if (msg.out && !msg.deleted) {
+                            ReadTickIcon(msg.read, tint = if (msg.sending) ext.subtleText else ext.accent, modifier = Modifier.size(13.dp))
+                        }
+                    }
+                }
             }
         } else {
             val bubbleBg = when {
@@ -380,51 +535,69 @@ fun MessageBubbleCard(
                     }
 
                     if (msg.text.isNotBlank()) {
+                        val linkColor = if (msg.out && !msg.deleted) Color(0xFFE0F2FE) else ext.accent
+                        val annotated = remember(msg.text, linkColor) {
+                            buildRichMessageText(
+                                text = msg.text,
+                                linkColor = linkColor,
+                                onOpenUrl = { u -> runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))) } },
+                                onMentionTap = onMentionTap,
+                                onCommandTap = onBotButtonTap,
+                            )
+                        }
                         Text(
-                            text = msg.text,
+                            text = annotated,
                             color = fg,
-                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 21.sp),
+                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 21.5.sp),
                             textDecoration = if (msg.deleted) TextDecoration.LineThrough else null,
                         )
                     }
 
                     if (msg.btns.isNotEmpty()) {
-                        Spacer(Modifier.height(6.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Spacer(Modifier.height(7.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             msg.btns.chunked(2).forEach { rowBtns ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
                                     rowBtns.forEach { btn ->
                                         val isLink = btn.url.isNotBlank()
                                         Surface(
                                             onClick = {
-                                                if (isLink) runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(btn.url))) }
-                                                else onBotButtonTap(btn.text)
+                                                if (isLink) {
+                                                    val targetUrl = if (btn.url.startsWith("http", true)) btn.url else "https://${btn.url}"
+                                                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))) }
+                                                } else {
+                                                    onBotButtonTap(btn.text)
+                                                }
                                             },
-                                            shape = RoundedCornerShape(9.dp),
-                                            color = if (msg.out) Color.White.copy(alpha = 0.22f) else ext.accentSoft,
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (msg.out) Color.White.copy(alpha = 0.24f) else ext.accentSoft.copy(alpha = 0.9f),
+                                            border = BorderStroke(
+                                                0.8.dp,
+                                                if (msg.out) Color.White.copy(alpha = 0.35f) else ext.accent.copy(alpha = 0.28f)
+                                            ),
                                             modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
                                         ) {
                                             Row(
-                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.Center
                                             ) {
                                                 Text(
                                                     btn.text,
-                                                    maxLines = 1,
+                                                    maxLines = 2,
                                                     overflow = TextOverflow.Ellipsis,
-                                                    style = MaterialTheme.typography.labelSmall,
+                                                    style = MaterialTheme.typography.labelMedium,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = if (msg.out) Color.White else ext.accent,
                                                     modifier = Modifier.weight(1f, fill = false)
                                                 )
                                                 if (isLink) {
-                                                    Spacer(Modifier.width(4.dp))
+                                                    Spacer(Modifier.width(5.dp))
                                                     Icon(
                                                         Icons.Default.OpenInNew,
                                                         contentDescription = "Ochish",
-                                                        tint = if (msg.out) Color.White.copy(alpha = 0.85f) else ext.accent,
-                                                        modifier = Modifier.size(12.dp)
+                                                        tint = if (msg.out) Color.White else ext.accent,
+                                                        modifier = Modifier.size(13.dp)
                                                     )
                                                 }
                                             }

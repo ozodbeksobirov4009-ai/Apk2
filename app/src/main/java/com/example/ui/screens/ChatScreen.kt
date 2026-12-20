@@ -98,6 +98,8 @@ fun ChatScreen(
     onPlayTrack: (MusicTrack, List<MusicTrack>) -> Unit,
     onTogglePlayPause: () -> Unit,
     onOpenMusicPlayer: () -> Unit,
+    onSendGif: (fromChatId: String, msgId: Int) -> Unit = { _, _ -> },
+    onOpenMention: (String) -> Unit = {},
 ) {
     val ext = UchqunTheme.colors
     val ctx = LocalContext.current
@@ -107,6 +109,7 @@ fun ChatScreen(
 
     var text by remember(dialog.id) { mutableStateOf(initialDraft) }
     var showStickers by remember { mutableStateOf(false) }
+    var showReplyKeyboard by remember { mutableStateOf(true) }
     var showTemplates by remember { mutableStateOf(false) }
     var showBotCommands by remember { mutableStateOf(false) }
     var showAttachMenu by remember { mutableStateOf(false) }
@@ -140,6 +143,15 @@ fun ChatScreen(
         val found = state.activeMessages
             .flatMap { m -> Regex("/[a-zA-Z][a-zA-Z0-9_]{1,28}").findAll(m.text).map { it.value.lowercase() }.toList() }
         (found + defaults).distinct().take(12)
+    }
+    // Latest incoming message's non-URL buttons double as a Telegram-style ReplyKeyboard dock
+    val replyKeyboardButtons = remember(state.activeMessages) {
+        state.activeMessages
+            .lastOrNull { !it.out && it.btns.any { b -> b.url.isBlank() } }
+            ?.btns
+            ?.filter { it.url.isBlank() }
+            ?.take(6)
+            .orEmpty()
     }
 
     fun dayKey(sec: Long): Int {
@@ -451,6 +463,7 @@ fun ChatScreen(
                             onOpenComments = { commentsMsg = msg },
                             onDownloadFile = { url -> runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } },
                             onBotButtonTap = { btnText -> onSendMessage(btnText, 0L) },
+                            onMentionTap = onOpenMention,
                         )
                     }
                     if (channelAd != null) {
@@ -596,28 +609,78 @@ fun ChatScreen(
             }
         }
 
-        // Stickers Picker
-        AnimatedVisibility(visible = showStickers) {
-            Column(modifier = Modifier.fillMaxWidth().height(250.dp).background(MaterialTheme.colorScheme.surface)) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.6.dp)
-                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = true, onClick = { onSelectStickerSet(null) }, label = { Text("Yaqindagilar", fontSize = 12.sp) })
-                    state.stickerSets.take(3).forEach { set ->
-                        FilterChip(selected = false, onClick = { onSelectStickerSet(set.id) }, label = { Text(set.title.take(10), fontSize = 12.sp) })
-                    }
-                }
-                LazyVerticalGrid(columns = GridCells.Fixed(4), contentPadding = PaddingValues(8.dp)) {
-                    items(state.activeStickerSet, key = { it.id }) { st ->
-                        Box(
-                            modifier = Modifier.aspectRatio(1f).padding(4.dp).clip(RoundedCornerShape(10.dp))
-                                .clickable { onSendSticker(st.id); showStickers = false },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            AsyncImage(model = api.stickerUrl(st.id), contentDescription = st.alt, modifier = Modifier.fillMaxSize())
+        // Persistent Toggleable ReplyKeyboard Dock (Telegram-style bot keyboard)
+        AnimatedVisibility(visible = showReplyKeyboard && replyKeyboardButtons.isNotEmpty() && !showStickers && !dialog.readOnly) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                replyKeyboardButtons.chunked(2).forEach { rowBtns ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        rowBtns.forEach { btn ->
+                            Surface(
+                                onClick = { onSendMessage(btn.text, 0L) },
+                                shape = RoundedCornerShape(11.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                                border = BorderStroke(0.7.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("reply_kb_btn")
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                    Text(
+                                        btn.text,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
+        }
+
+        // Unified Emoji / GIF / Sticker Picker
+        AnimatedVisibility(visible = showStickers) {
+            EmojiGifStickerPanel(
+                chatId = dialog.id,
+                api = api,
+                stickerRecent = state.stickerRecent,
+                stickerSets = state.stickerSets,
+                activeStickerSet = state.activeStickerSet,
+                onSelectStickerSet = onSelectStickerSet,
+                onInsertEmoji = { em ->
+                    text += em
+                    onDraftChange(text)
+                },
+                onSendEmojiNow = { em ->
+                    onSendMessage(em, 0L)
+                    showStickers = false
+                },
+                onBackspace = {
+                    if (text.isNotEmpty()) {
+                        val lastCp = text.codePointBefore(text.length)
+                        text = text.dropLast(Character.charCount(lastCp))
+                        onDraftChange(text)
+                    }
+                },
+                onSendSticker = { docId ->
+                    onSendSticker(docId)
+                    showStickers = false
+                },
+                onSendGif = { fromChat, msgId ->
+                    onSendGif(fromChat, msgId)
+                    showStickers = false
+                },
+                onPickMedia = {
+                    showStickers = false
+                    onPickPhoto()
+                }
+            )
         }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.6.dp)
@@ -729,17 +792,31 @@ fun ChatScreen(
                             ),
                             modifier = Modifier.weight(1f).testTag("chat_message_input")
                         )
+                        if (replyKeyboardButtons.isNotEmpty()) {
+                            IconButton(
+                                onClick = { showReplyKeyboard = !showReplyKeyboard; if (showReplyKeyboard) showStickers = false },
+                                modifier = Modifier.testTag("chat_reply_kb_toggle")
+                            ) {
+                                Icon(
+                                    Icons.Outlined.GridView,
+                                    contentDescription = "Tugmalar",
+                                    tint = if (showReplyKeyboard) ext.accent else ext.subtleText,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                        }
                         IconButton(
                             onClick = {
                                 showStickers = !showStickers
                                 showTemplates = false
+                                showBotCommands = false
                                 if (showStickers) onLoadStickers()
                             },
                             modifier = Modifier.testTag("chat_stickers_btn")
                         ) {
                             Icon(
                                 Icons.Outlined.EmojiEmotions,
-                                contentDescription = strings.stickers,
+                                contentDescription = "Emoji, GIF, Stiker",
                                 tint = if (showStickers) ext.accent else ext.subtleText
                             )
                         }

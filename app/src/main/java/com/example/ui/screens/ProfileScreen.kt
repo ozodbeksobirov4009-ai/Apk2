@@ -87,6 +87,7 @@ fun ProfileScreen(
     var gifts by remember { mutableStateOf<List<GiftItem>>(emptyList()) }
     var giftsCount by remember { mutableStateOf(0) }
     var lightboxUrl by remember { mutableStateOf<String?>(null) }
+    var showAddContactDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(effectiveId) {
         loading = true
@@ -262,12 +263,15 @@ fun ProfileScreen(
                         horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
                         TextButton(onClick = {
-                            scope.launch {
-                                val act = if (p.contact) "delContact" else "addContact"
-                                runCatching { api.peerAction(p.id, act) }.onSuccess {
-                                    profile = p.copy(contact = !p.contact)
-                                    onShowMessage("✓")
+                            if (p.contact) {
+                                scope.launch {
+                                    runCatching { api.peerAction(p.id, "delContact") }.onSuccess {
+                                        profile = p.copy(contact = false)
+                                        onShowMessage("Kontaktdan o‘chirildi")
+                                    }
                                 }
+                            } else {
+                                showAddContactDialog = true
                             }
                         }) {
                             Text(if (p.contact) strings.removeContact else strings.addContact, fontSize = 12.sp)
@@ -698,6 +702,52 @@ fun ProfileScreen(
                 }
             }
         }
+    }
+
+    if (showAddContactDialog) {
+        var firstInput by remember(p.id) { mutableStateOf(p.firstName.ifBlank { p.name.substringBefore(" ") }) }
+        var lastInput by remember(p.id) { mutableStateOf(p.lastName.ifBlank { p.name.substringAfter(" ", "") }) }
+        AlertDialog(
+            onDismissRequest = { showAddContactDialog = false },
+            title = { Text("Kontaktga qo‘shish") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("O‘zingiz istagan ismni kiriting:", style = MaterialTheme.typography.bodySmall, color = ext.subtleText)
+                    OutlinedTextField(
+                        value = firstInput,
+                        onValueChange = { firstInput = it },
+                        label = { Text("Ism") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("profile_contact_first")
+                    )
+                    OutlinedTextField(
+                        value = lastInput,
+                        onValueChange = { lastInput = it },
+                        label = { Text("Familiya (ixtiyoriy)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("profile_contact_last")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val fn = firstInput.trim()
+                    if (fn.isNotEmpty()) {
+                        showAddContactDialog = false
+                        scope.launch {
+                            runCatching { api.addContact(p.id, fn, lastInput.trim()) }
+                                .onSuccess {
+                                    val display = listOf(fn, lastInput.trim()).filter { it.isNotBlank() }.joinToString(" ")
+                                    profile = p.copy(contact = true, firstName = fn, lastName = lastInput.trim(), name = display)
+                                    onShowMessage("Kontaktga qo‘shildi: $display ✓")
+                                }
+                                .onFailure { onShowMessage("Kontaktga qo‘shib bo‘lmadi") }
+                        }
+                    }
+                }) { Text(strings.save) }
+            },
+            dismissButton = { TextButton(onClick = { showAddContactDialog = false }) { Text(strings.cancel) } }
+        )
     }
 
     // Full-screen pinch-to-zoom photo lightbox (for profile photo & shared photos)

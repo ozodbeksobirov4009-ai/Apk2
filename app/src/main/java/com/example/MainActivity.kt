@@ -202,6 +202,8 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                                 onLogout = vm::logout,
+                                onRefreshContacts = vm::loadContacts,
+                                onShowToast = { vm.showToast(it) },
                             )
                         }
 
@@ -252,6 +254,18 @@ class MainActivity : ComponentActivity() {
                                 onPlayTrack = vm::playMusicTrack,
                                 onTogglePlayPause = vm.player::togglePlayPause,
                                 onOpenMusicPlayer = { showMusicPlayer = true },
+                                onSendGif = { fromChat, msgId -> vm.forwardMessage(fromChat, msgId, sc.dialog.id, anon = true) },
+                                onOpenMention = { username ->
+                                    scope.launch {
+                                        runCatching { vm.api.globalSearch(username) }
+                                            .onSuccess { hits ->
+                                                val match = hits.firstOrNull { it.username.equals(username, ignoreCase = true) } ?: hits.firstOrNull()
+                                                if (match != null) vm.navigate(AppScreen.Chat(match))
+                                                else vm.showToast("@$username topilmadi", isError = true)
+                                            }
+                                            .onFailure { vm.showToast("@$username topilmadi", isError = true) }
+                                    }
+                                },
                             )
                         }
 
@@ -374,6 +388,9 @@ class MainActivity : ComponentActivity() {
                         is AppScreen.AutoReply -> AutoReplyScreen(
                             config = autoReplyConfig,
                             logs = autoReplyLogs,
+                            dialogs = state.dialogs,
+                            contacts = state.contacts,
+                            api = vm.api,
                             strings = strings,
                             onBack = { vm.goBack() },
                             onUpdateConfig = vm.productivity::updateAutoReply,

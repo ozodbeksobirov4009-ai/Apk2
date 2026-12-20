@@ -85,34 +85,54 @@ fun SettingsHomeContent(
             modifier = Modifier.padding(horizontal = 4.dp)
         )
 
-        // Clean Profile Header Card (tap avatar for full-size zoom)
+        // Refined Profile Header Card with subtle accent wash (tap avatar for full-size zoom)
         GlassCard(
-            cornerRadius = 18.dp,
+            cornerRadius = 20.dp,
             onClick = { onOpenScreen(AppScreen.Profile("me", state.me.name, isSelf = true)) }
         ) {
-            Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable { showPhotoLightbox = true }
-                        .testTag("settings_avatar_zoom")
-                ) {
-                    UchqunAvatar(
-                        name = state.me.name.ifBlank { strings.appName },
-                        photoUrl = api.photoUrl("me"),
-                        size = 62.dp,
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        androidx.compose.ui.graphics.Brush.horizontalGradient(
+                            listOf(ext.accent.copy(alpha = if (ext.isDark) 0.16f else 0.10f), Color.Transparent)
+                        )
                     )
-                }
-                Spacer(Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f).then(if (state.prefs.hideMine) Modifier.blur(6.dp) else Modifier)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(state.me.name.ifBlank { "Hisob" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        if (state.me.premium) Icon(Icons.Default.Star, contentDescription = "Premium", tint = StatusPremium, modifier = Modifier.size(16.dp))
+            ) {
+                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .border(2.dp, ext.accent.copy(alpha = 0.45f), CircleShape)
+                            .padding(2.dp)
+                            .clickable { showPhotoLightbox = true }
+                            .testTag("settings_avatar_zoom")
+                    ) {
+                        UchqunAvatar(
+                            name = state.me.name.ifBlank { strings.appName },
+                            photoUrl = api.photoUrl("me"),
+                            size = 62.dp,
+                        )
                     }
-                    if (state.me.username.isNotBlank()) Text("@${state.me.username}", color = ext.accent, fontSize = 13.sp)
-                    if (state.me.phone.isNotBlank()) Text("+${state.me.phone.trimStart('+')}", color = ext.subtleText, fontSize = 12.sp)
+                    Spacer(Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f).then(if (state.prefs.hideMine) Modifier.blur(6.dp) else Modifier)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(state.me.name.ifBlank { "Hisob" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            if (state.me.premium) Icon(Icons.Default.Star, contentDescription = "Premium", tint = StatusPremium, modifier = Modifier.size(16.dp))
+                        }
+                        if (state.me.username.isNotBlank()) Text("@${state.me.username}", color = ext.accent, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        if (state.me.phone.isNotBlank()) Text("+${state.me.phone.trimStart('+')}", color = ext.subtleText, fontSize = 12.sp)
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = ext.accentSoft,
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.Edit, contentDescription = strings.editProfile, tint = ext.accent, modifier = Modifier.size(18.dp))
+                        }
+                    }
                 }
-                Icon(Icons.Outlined.Edit, contentDescription = strings.editProfile, tint = ext.subtleText)
             }
         }
 
@@ -398,7 +418,11 @@ private fun SettingsRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
-            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(tint.copy(alpha = 0.14f)),
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(tint.copy(alpha = 0.14f))
+                .border(0.6.dp, tint.copy(alpha = 0.22f), RoundedCornerShape(11.dp)),
             contentAlignment = Alignment.Center
         ) {
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
@@ -638,49 +662,190 @@ fun AboutScreen(
     onLogout: () -> Unit,
 ) {
     val ext = UchqunTheme.colors
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .safeDrawingPadding()
-            .padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back) }
             Text(strings.about, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         }
-        Spacer(Modifier.height(40.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.6.dp)
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Hero Brand Card
+            GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                listOf(ext.accent.copy(alpha = if (ext.isDark) 0.20f else 0.12f), Color.Transparent)
+                            )
+                        )
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(76.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(
+                                androidx.compose.ui.graphics.Brush.linearGradient(
+                                    listOf(ext.accent, ext.accentSecondary)
+                                )
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.ChatBubble, contentDescription = null, tint = Color.White, modifier = Modifier.size(38.dp))
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text("Uchqun", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(4.dp))
+                    Surface(shape = RoundedCornerShape(10.dp), color = ext.accentSoft) {
+                        Text(
+                            "Versiya 3.1 • Barqaror nashr",
+                            color = ext.accent,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "Tez, chiroyli va qulay messenjer. Kundalik muloqot, biznes va avtomatlashtirish uchun zarur barcha imkoniyatlar bitta ilovada jamlangan.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.subtleText,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                }
+            }
+
+            // Key Features Card
+            GlassCard(cornerRadius = 18.dp, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Asosiy imkoniyatlar", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = ext.accent)
+                    AboutFeatureItem(Icons.Outlined.SmartToy, StatusAutoReply, "Aqlli avtojavob", "Tanlangan foydalanuvchilar yoki ulardan boshqa hammaga, oflayn/onlayn holat va soat jadvali bo‘yicha avtomatik javob.")
+                    AboutFeatureItem(Icons.Outlined.Bolt, ext.accent, "Tez javoblar va shablonlar", "Bir tugma bilan tayyor matnlarni chatga qo‘shish va boshqarish.")
+                    AboutFeatureItem(Icons.Outlined.VisibilityOff, StatusGhost, "Sharpa rejim", "Xabarlarni o‘qilganlik belgisini bildirmasdan ko‘rish.")
+                    AboutFeatureItem(Icons.Outlined.EmojiEmotions, Color(0xFFF59E0B), "Emoji, GIF va Stikerlar", "Bosib turganda animatsiyali emoji ko‘rish, yirik yuborilgan emojilar, GIF va Telegram stikerlari.")
+                    AboutFeatureItem(Icons.Outlined.GridView, Color(0xFF0EA5E9), "Bot tugmalari va ReplyKeyboard", "Slash (/) buyruqlar menyusi, inline tugmalar, veb-havolalar va pastki klaviatura.")
+                    AboutFeatureItem(Icons.Outlined.PermMedia, Color(0xFF8B5CF6), "Media va Hadyalar", "Rasmlar, videolar, ovozli xabarlar, musiqa, fayllar, havolalar va hadyalar alohida bo‘limlarda.")
+                    AboutFeatureItem(Icons.Outlined.MusicNote, Color(0xFFE11D48), "O‘rnatilgan musiqa pleyeri", "Chat va botlardan qo‘shiq qidirish, saqlash va fonda tinglash.")
+                }
+            }
+
+            // Security & Privacy Card
+            GlassCard(cornerRadius = 18.dp, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Maxfiylik va xavfsizlik", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = StatusOnline)
+                    Text(
+                        "• 4 xonali PIN kod va ilovani avtomatik qulflash\n" +
+                            "• Alohida parol bilan himoyalangan yashirin chatlar\n" +
+                            "• Faol qurilmalar va seanslarni masofadan boshqarish\n" +
+                            "• Ikki bosqichli tekshiruv (2FA) va bloklangan foydalanuvchilar\n" +
+                            "• Xotira va rasm keshini bir tugmada tozalash",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                        lineHeight = 20.sp
+                    )
+                }
+            }
+
+            // Release Notes Card
+            GlassCard(cornerRadius = 18.dp, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("So‘nggi yangilanish (v3.1)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        "• Emoji, GIF va Stiker almashish paneli hamda animatsiyali emoji ko‘rish\n" +
+                            "• Botlar uchun ReplyKeyboard, /buyruqlar va bosiladigan havolalar (@username, t.me, URL)\n" +
+                            "• Avtojavobda tanlangan foydalanuvchilar va oflayn/onlayn jadval\n" +
+                            "• Kontaktni o‘zingiz istagan ism bilan qo‘shish\n" +
+                            "• Yangilangan dizayn va to‘liq sozlamalar bo‘limi",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.subtleText,
+                        lineHeight = 19.sp
+                    )
+                }
+            }
+
+            // Developer Card
+            GlassCard(cornerRadius = 18.dp, modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            runCatching {
+                                ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://t.me/nodirbekofficcial")))
+                            }
+                        }
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier.size(42.dp).clip(CircleShape).background(ext.accentSoft),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Outlined.Person, contentDescription = null, tint = ext.accent)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Dasturchi", style = MaterialTheme.typography.labelSmall, color = ext.subtleText)
+                        Text("@nodirbekofficcial", fontWeight = FontWeight.Bold, color = ext.accent)
+                    }
+                    Icon(Icons.Default.OpenInNew, contentDescription = "Ochish", tint = ext.subtleText, modifier = Modifier.size(18.dp))
+                }
+            }
+
+            Spacer(Modifier.height(4.dp))
+            Button(
+                onClick = onLogout,
+                colors = ButtonDefaults.buttonColors(containerColor = StatusDanger),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().height(52.dp).testTag("logout_btn")
+            ) {
+                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(strings.logout, fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+    }
+}
+
+@Composable
+private fun AboutFeatureItem(
+    icon: ImageVector,
+    tint: Color,
+    title: String,
+    desc: String,
+) {
+    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(
-            modifier = Modifier.size(80.dp).clip(CircleShape).background(ext.accent),
+            modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(tint.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Default.ChatBubble, contentDescription = null, tint = Color.White, modifier = Modifier.size(40.dp))
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
         }
-        Spacer(Modifier.height(14.dp))
-        Text("Uchqun", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-        Text("v3.0", color = ext.subtleText, fontWeight = FontWeight.Medium)
-        Spacer(Modifier.height(22.dp))
-        GlassCard(cornerRadius = 16.dp, modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Muallif: @nodirbekofficcial", fontWeight = FontWeight.SemiBold)
-                Text(
-                    "Sodda, tez va qulay messenjer. Avtojavob, tez javoblar, Sharpa rejim, yashirin chatlar, PIN kod va musiqa pleyeri bilan.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ext.subtleText
-                )
-            }
-        }
-        Spacer(Modifier.weight(1f))
-        Button(
-            onClick = onLogout,
-            colors = ButtonDefaults.buttonColors(containerColor = StatusDanger),
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth().height(52.dp).testTag("logout_btn")
-        ) {
-            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text(strings.logout, fontWeight = FontWeight.SemiBold)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            Text(desc, style = MaterialTheme.typography.labelSmall, color = UchqunTheme.colors.subtleText, lineHeight = 16.sp)
         }
     }
 }

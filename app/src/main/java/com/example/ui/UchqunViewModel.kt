@@ -94,6 +94,7 @@ class UchqunViewModel(application: Application) : AndroidViewModel(application) 
     private var musicJob: Job? = null
     private var uploadCancelFlag = AtomicBoolean(false)
     private var lastBackgroundAt = 0L
+    @Volatile private var isAppForeground = true
     private var initialized = false
 
     val s: I18n.Strings get() = I18n.of(_ui.value.prefs.lang)
@@ -136,10 +137,12 @@ class UchqunViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun onAppBackground() {
+        isAppForeground = false
         lastBackgroundAt = System.currentTimeMillis()
     }
 
     fun onAppForeground() {
+        isAppForeground = true
         val prefs = _ui.value.prefs
         if (prefs.pinHash.isNotEmpty() && prefs.autoLockEnabled && lastBackgroundAt > 0L) {
             if (System.currentTimeMillis() - lastBackgroundAt > 60_000L) {
@@ -375,7 +378,7 @@ class UchqunViewModel(application: Application) : AndroidViewModel(application) 
                             if (chatId.isNotBlank() && chatId != "me") {
                                 val dialog = _ui.value.dialogs.find { it.id == chatId }
                                 val kind = dialog?.kind ?: "user"
-                                val reply = productivity.matchReply(chatId, kind, incomingText)
+                                val reply = productivity.matchReply(chatId, kind, incomingText, isUserOnline = isAppForeground)
                                 if (reply != null) {
                                     delay(900L) // Natural slight delay before sending
                                     runCatching { api.sendMessage(chatId, reply) }
@@ -604,7 +607,12 @@ class UchqunViewModel(application: Application) : AndroidViewModel(application) 
     fun forwardMessage(fromChatId: String, msgId: Int, toChatId: String, anon: Boolean) {
         viewModelScope.launch {
             runCatching { api.forwardMessage(fromChatId, msgId, toChatId, anon) }
-                .onSuccess { showToast("✓ ${s.forward}") }
+                .onSuccess {
+                    if (toChatId == (_ui.value.screen as? AppScreen.Chat)?.dialog?.id) {
+                        refreshActiveMessages(toChatId, silent = true)
+                    }
+                    showToast("✓")
+                }
                 .onFailure { showError(it) }
         }
     }
